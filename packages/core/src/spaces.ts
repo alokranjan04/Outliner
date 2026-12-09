@@ -1,6 +1,7 @@
 import {
   OutlineDocument,
   OutlineOperationError,
+  type OutlineChange,
   type OutlineNode,
 } from "./outline.js";
 
@@ -17,6 +18,13 @@ interface SpaceEntry {
   historyIndex: number;
 }
 
+/** A Space was created or renamed, or a node inside a Space changed. */
+export type CatalogChange =
+  | { readonly type: "space"; readonly space: SpaceSummary }
+  | ({ readonly type: "node" } & OutlineChange);
+
+export type CatalogChangeListener = (change: CatalogChange) => void;
+
 export class SpaceNavigationError extends Error {
   override readonly name = "SpaceNavigationError";
 }
@@ -24,31 +32,39 @@ export class SpaceNavigationError extends Error {
 export class SpaceCatalog {
   private readonly spaces = new Map<string, SpaceEntry>();
   private activeSpaceId: string | null = null;
+  private readonly listeners = new Set<CatalogChangeListener>();
+
+  /** Listen for Space and node changes across every Space. */
+  subscribe(listener: CatalogChangeListener): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
 
   createSpace(id: string, name: string): SpaceSummary {
-    if (id.trim() === "") {
-      throw new SpaceNavigationError("Space ID must not be empty.");
-    }
-    if (this.spaces.has(id)) {
-      throw new SpaceNavigationError(`Space "${id}" already exists.`);
-    }
-
-    const entry: SpaceEntry = {
-      name: this.normalizeName(name),
-      outline: new OutlineDocument(id),
-      selectedNodeId: null,
-      navigationHistory: [null],
-      historyIndex: 0,
-    };
-    this.spaces.set(id, entry);
+    const summary = this.addSpace(id, name, []);
     this.activeSpaceId = id;
-    return this.toSummary(id, entry);
+    this.emit({ type: "space", space: summary });
+    return summary;
+  }
+
+  /**
+   * Adds a saved Space and its nodes without reporting them as changes.
+   * The first loaded Space becomes active if none is.
+   */
+  loadSpace(id: string, name: string, nodes: readonly OutlineNode[]): SpaceSummary {
+    const summary = this.addSpace(id, name, nodes);
+    this.activeSpaceId ??= id;
+    return summary;
   }
 
   renameSpace(id: string, name: string): SpaceSummary {
     const space = this.requireSpace(id);
     space.name = this.normalizeName(name);
-    return this.toSummary(id, space);
+    const summary = this.toSummary(id, space);
+    this.emit({ type: "space", space: summary });
+    return summary;
   }
 
   getSpaces(): readonly SpaceSummary[] {
@@ -163,6 +179,37 @@ export class SpaceCatalog {
         : activeSpace.outline.getNode(node.parentId);
     }
     return path.reverse();
+  }
+
+  private addSpace(
+    id: string,
+    name: string,
+    nodes: readonly OutlineNode[],
+  ): SpaceSummary {
+    if (id.trim() === "") {
+      throw new SpaceNavigationError("Space ID must not be empty.");
+    }
+    if (this.spaces.has(id)) {
+      throw new SpaceNavigationError(`Space "${id}" already exists.`);
+    }
+
+    const outline = new OutlineDocument(id);
+    // Subscribe first so any repairs made while loading are reported.
+    outline.subscribe((change) => this.emit({ type: "node", ...change }));
+    outline.load(nodes);
+    const entry: SpaceEntry = {
+      name: this.normalizeName(name),
+      outline,
+      selectedNodeId: null,
+      navigationHistory: [null],
+      historyIndex: 0,
+    };
+    this.spaces.set(id, entry);
+    return this.toSummary(id, entry);
+  }
+
+  private emit(change: CatalogChange): void {
+    this.listeners.forEach((listener) => listener(change));
   }
 
   private getActiveEntry(): SpaceEntry | undefined {

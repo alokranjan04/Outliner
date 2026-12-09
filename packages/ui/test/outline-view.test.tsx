@@ -249,4 +249,66 @@ describe("OutlineView", () => {
     expect(onEditContent).toHaveBeenCalledWith("a", "AlphaBeta");
     expect(onDelete).toHaveBeenCalledWith("b");
   });
+
+  it("renders only a window of rows for very large outlines", () => {
+    const nodes = Array.from({ length: 5000 }, (_, i) => ({
+      id: `n${i}`,
+      parentId: null,
+      content: `Row ${i}`,
+      order: `a${String(i).padStart(5, "0")}`,
+      isComplete: false,
+    }));
+    render(
+      <OutlineView
+        parentId={null}
+        nodes={nodes}
+        onDrillDown={vi.fn()}
+        onEditContent={vi.fn()}
+        onToggleComplete={vi.fn()}
+      />,
+    );
+
+    const rendered = screen.getAllByRole("listitem").length;
+    expect(rendered).toBeGreaterThan(10);
+    expect(rendered).toBeLessThan(100);
+    expect(screen.getByRole("textbox", { name: "Edit note Row 0" })).toBeTruthy();
+    expect(screen.queryByRole("textbox", { name: "Edit note Row 4999" })).toBeNull();
+  });
+
+  it("runs the text edit and new row from Enter as one step", async () => {
+    const user = userEvent.setup();
+    const calls: string[] = [];
+    render(
+      <OutlineView
+        parentId={null}
+        nodes={[
+          { id: "a", parentId: null, content: "Alphabet", order: "a0", isComplete: false },
+        ]}
+        onDrillDown={vi.fn()}
+        onEditContent={(id, content) => calls.push(`edit ${id} ${content}`)}
+        onToggleComplete={vi.fn()}
+        onCreateNode={(parentId, index, content) => {
+          calls.push(`create ${parentId} ${index} ${content}`);
+          return "b";
+        }}
+        runAsOneStep={(work) => {
+          calls.push("begin");
+          work();
+          calls.push("end");
+        }}
+      />,
+    );
+
+    const input = screen.getByRole("textbox", { name: "Edit note Alphabet" });
+    await user.click(input);
+    (input as HTMLInputElement).setSelectionRange(5, 5);
+    await user.keyboard("{Enter}");
+
+    expect(calls).toEqual([
+      "begin",
+      "edit a Alpha",
+      "create null 1 bet",
+      "end",
+    ]);
+  });
 });

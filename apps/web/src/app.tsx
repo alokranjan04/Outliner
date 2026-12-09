@@ -1,22 +1,33 @@
-import { useRef, useState, type FormEvent } from "react";
 import {
-  SpaceCatalog,
-  type OutlineDocument,
-  type OutlineNode,
-} from "@outliner/core";
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+} from "react";
+import type { OutlineDocument, OutlineNode } from "@outliner/core";
 import { OutlineView, type OutlineFocusRequest } from "@outliner/ui/outline";
 import { Sidebar } from "@outliner/ui/sidebar";
+import type { SaveState, Workspace } from "./workspace.js";
 import "./app.css";
 
-function createCatalog(): SpaceCatalog {
-  const catalog = new SpaceCatalog();
-  catalog.createSpace(crypto.randomUUID(), "Personal");
-  return catalog;
+const MOD_KEY =
+  typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform)
+    ? "⌘"
+    : "Ctrl";
+
+export interface AppProps {
+  readonly workspace: Workspace;
 }
 
-export function App() {
-  const [catalog] = useState(createCatalog);
-  const [, setRevision] = useState(0);
+export function App({ workspace }: AppProps) {
+  const { catalog } = workspace;
+  const saveState = useSyncExternalStore(
+    workspace.subscribeSaveState,
+    workspace.getSaveState,
+  );
+  const [revision, setRevision] = useState(0);
   const [newItem, setNewItem] = useState("");
   const titleRef = useRef<HTMLInputElement>(null);
   const [focusRequest, setFocusRequest] = useState<OutlineFocusRequest | null>(
@@ -24,15 +35,113 @@ export function App() {
   );
   const activeSpace = catalog.getActiveSpace();
   const outline = catalog.getActiveOutline();
-  const nodes = flattenOutline(outline);
+  // Rebuilt only when the outline changes, so typing elsewhere or dragging
+  // doesn't re-walk a large tree.
+  const nodes = useMemo(
+    () => flattenOutline(outline),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [outline, revision],
+  );
   const currentNodeId = catalog.getSelectedNodeId();
   const currentNode =
     currentNodeId === null ? undefined : outline?.getNode(currentNodeId);
   const breadcrumbs = catalog.getBreadcrumbs();
   const title = currentNode ? currentNode.content : (activeSpace?.name ?? "");
 
+  useEffect(() => {
+    workspace.rememberLocation();
+  }, [workspace, revision]);
+
+  // If undo removed the item being viewed, fall back to the Space's top level.
+  useEffect(() => {
+    if (currentNodeId !== null && !currentNode) {
+      catalog.goHome();
+      refresh();
+    }
+  });
+
+  // Ctrl/⌘+Z undoes and Ctrl/⌘+Shift+Z or Ctrl+Y redoes outline changes.
+  // While a row or the title has unsaved typing, the browser's own text undo
+  // runs instead, so undo feels like any text field until the edit is saved.
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) {
+        return;
+      }
+      const key = event.key.toLowerCase();
+      const wantsUndo = key === "z" && !event.shiftKey;
+      const wantsRedo = (key === "z" && event.shiftKey) || key === "y";
+      if (!wantsUndo && !wantsRedo) {
+        return;
+      }
+      const target = event.target;
+      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
+        const nodeId = target.dataset.nodeId;
+        if (nodeId !== undefined) {
+          if (target.value !== outline?.getNode(nodeId)?.content) {
+            return;
+          }
+        } else if (target === titleRef.current) {
+          if (target.value !== title) {
+            return;
+          }
+        } else {
+          return;
+        }
+      }
+      event.preventDefault();
+      if (wantsUndo) {
+        undo();
+      } else {
+        redo();
+      }
+    }
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  });
+
+  function undo() {
+    replayHistory(() => outline?.undo() ?? false);
+  }
+
+  function redo() {
+    replayHistory(() => outline?.redo() ?? false);
+  }
+
+  function replayHistory(run: () => readonly string[] | false) {
+    let changed: readonly string[] | false;
+    try {
+      changed = run();
+    } catch (error) {
+      console.warn("Undo/redo could not be applied:", error);
+      return;
+    }
+    if (!changed) {
+      return;
+    }
+    refresh();
+    // Put the cursor on the row that changed so the user sees what happened.
+    const target = [...changed]
+      .reverse()
+      .map((id) => outline?.getNode(id))
+      .find((node) => node !== undefined);
+    if (target) {
+      setFocusRequest({ nodeId: target.id, caret: target.content.length });
+    } else {
+      (document.activeElement as HTMLElement | null)?.blur();
+    }
+  }
+
+  function runAsOneStep(work: () => void) {
+    if (outline) {
+      outline.transaction(work);
+    } else {
+      work();
+    }
+  }
+
   function refresh() {
-    setRevision((revision) => revision + 1);
+    setRevision((current) => current + 1);
   }
 
   function addSpace(name: string) {
@@ -191,6 +300,26 @@ export function App() {
               ⌂
             </button>
           </div>
+          <div className="history-controls">
+            <button
+              type="button"
+              aria-label="Undo"
+              title={`Undo (${MOD_KEY}+Z)`}
+              disabled={!outline?.canUndo()}
+              onClick={undo}
+            >
+              ↶
+            </button>
+            <button
+              type="button"
+              aria-label="Redo"
+              title={`Redo (${MOD_KEY}+Shift+Z)`}
+              disabled={!outline?.canRedo()}
+              onClick={redo}
+            >
+              ↷
+            </button>
+          </div>
           <nav aria-label="Breadcrumbs" className="breadcrumbs">
             <button type="button" onClick={navigateHome}>
               {activeSpace?.name ?? "Home"}
@@ -248,6 +377,7 @@ export function App() {
             onDelete={deleteNode}
             onExitTop={focusTitleEnd}
             onMoveNode={moveNode}
+            runAsOneStep={runAsOneStep}
             focusRequest={focusRequest}
           />
           <form className="new-item-form" onSubmit={addOutlineItem}>
@@ -267,33 +397,63 @@ export function App() {
             </button>
           </form>
           <p className="keyboard-hint">
+            <kbd>{MOD_KEY}</kbd>+<kbd>Z</kbd> undo ·{" "}
+            <kbd>{MOD_KEY}</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> redo ·{" "}
             <kbd>Enter</kbd> new row · <kbd>Tab</kbd> nest under row above ·{" "}
-            <kbd>Shift</kbd>+<kbd>Tab</kbd> move out · <kbd>Ctrl</kbd>+
+            <kbd>Shift</kbd>+<kbd>Tab</kbd> move out · <kbd>{MOD_KEY}</kbd>+
             <kbd>↑</kbd>/<kbd>↓</kbd> collapse/expand · <kbd>Backspace</kbd> at the
             start of a row deletes or merges it into the row above · drag a{" "}
             <kbd>•</kbd> to move a row (drop on a row's middle to nest inside it)
           </p>
-          <p className="storage-note">
-            Development data is in memory and will clear when you refresh.
-          </p>
+          <SaveIndicator state={saveState} />
         </section>
       </main>
     </div>
   );
 }
 
+function SaveIndicator({ state }: { readonly state: SaveState }) {
+  if (state.mode === "memory") {
+    return (
+      <p className="storage-note storage-note-warning" role="alert">
+        {state.reason ?? "Changes in this tab won't be saved."}
+      </p>
+    );
+  }
+  const text =
+    state.status === "saving"
+      ? "Saving…"
+      : state.status === "error"
+        ? "Couldn't save the latest changes. Retrying…"
+        : "Saved on this device";
+  return (
+    <p
+      className="storage-note"
+      data-status={state.status}
+      role="status"
+      aria-live="polite"
+    >
+      {text}
+    </p>
+  );
+}
+
+/** Every node, depth-first in outline order. Iterative for deep outlines. */
 function flattenOutline(outline: OutlineDocument | undefined): OutlineNode[] {
   if (!outline) {
     return [];
   }
-  const document = outline;
   const result: OutlineNode[] = [];
-  function visit(parentId: string | null) {
-    for (const node of document.getChildren(parentId)) {
-      result.push(node);
-      visit(node.id);
+  const stack = [...outline.getChildren(null)].reverse();
+  while (stack.length > 0) {
+    const node = stack.pop()!;
+    result.push(node);
+    if (outline.hasChildren(node.id)) {
+      const children = outline.getChildren(node.id);
+      for (let i = children.length - 1; i >= 0; i--) {
+        stack.push(children[i]!);
+      }
     }
   }
-  visit(null);
   return result;
 }

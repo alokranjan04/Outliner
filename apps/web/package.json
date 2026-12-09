@@ -4,15 +4,17 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "corepack pnpm --filter @outliner/core build && corepack pnpm --filter @outliner/ui build && vite --host 127.0.0.1",
-    "build": "corepack pnpm --filter @outliner/core build && corepack pnpm --filter @outliner/ui build && tsc --noEmit && vite build",
-    "typecheck": "corepack pnpm --filter @outliner/core build && corepack pnpm --filter @outliner/ui build && tsc --noEmit"
+    "dev": "corepack pnpm --filter @outliner/core build && corepack pnpm --filter @outliner/ui build && corepack pnpm --filter @outliner/storage build && vite --host 127.0.0.1",
+    "build": "corepack pnpm --filter @outliner/core build && corepack pnpm --filter @outliner/ui build && corepack pnpm --filter @outliner/storage build && tsc --noEmit && vite build",
+    "typecheck": "corepack pnpm --filter @outliner/core build && corepack pnpm --filter @outliner/ui build && corepack pnpm --filter @outliner/storage build && tsc --noEmit"
   },
   "dependencies": {
     "@outliner/core": "workspace:*",
     "@outliner/ui": "workspace:*",
+    "@sqlite.org/sqlite-wasm": "3.54.1-build1",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "@outliner/storage": "workspace:*"
   },
   "devDependencies": {
     "@types/react": "^19.3.3",

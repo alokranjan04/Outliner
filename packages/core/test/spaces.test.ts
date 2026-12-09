@@ -86,4 +86,39 @@ describe("SpaceCatalog", () => {
       SpaceNavigationError,
     );
   });
+
+  it("reports Space and node changes but not loaded data", () => {
+    const catalog = new SpaceCatalog();
+    const changes: string[] = [];
+    catalog.subscribe((change) =>
+      changes.push(
+        change.type === "space"
+          ? `space:${change.space.name}`
+          : `node:${change.spaceId}:${change.nodeId}`,
+      ),
+    );
+
+    catalog.loadSpace("saved", "Saved", [
+      {
+        id: "n1",
+        spaceId: "saved",
+        parentId: null,
+        content: "Loaded",
+        order: "a0",
+        isComplete: false,
+      },
+    ]);
+    expect(catalog.getActiveSpace()?.id).toBe("saved");
+    expect(catalog.getActiveOutline()?.getNode("n1")?.content).toBe("Loaded");
+
+    catalog.renameSpace("saved", "Renamed");
+    catalog.getActiveOutline()?.createNode("n2", "New");
+    catalog.createSpace("fresh", "Fresh");
+
+    expect(changes).toEqual([
+      "space:Renamed",
+      "node:saved:n2",
+      "space:Fresh",
+    ]);
+  });
 });

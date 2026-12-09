@@ -54,8 +54,7 @@ aside h2 {
   font-weight: 650;
 }
 
-aside nav ul,
-.outline-tree {
+aside nav ul {
   padding: 0;
   margin: 0;
   list-style: none;
@@ -125,6 +124,12 @@ aside nav[aria-label="Spaces"] > ul > li > button[aria-pressed="true"] {
   font-weight: 650;
 }
 
+.sidebar-show-more {
+  padding: 3px 5px 3px 23px;
+  color: #6c94d5 !important;
+  font-size: 0.85rem;
+}
+
 .sidebar-empty {
   padding: 0 8px;
   color: #818a94;
@@ -189,12 +194,19 @@ aside form button:disabled,
   background: rgb(255 255 255 / 96%);
 }
 
-.navigation-controls {
+.navigation-controls,
+.history-controls {
   display: flex;
   gap: 4px;
 }
 
+.history-controls {
+  padding-left: 12px;
+  border-left: 1px solid #eceef0;
+}
+
 .navigation-controls button,
+.history-controls button,
 .breadcrumbs button {
   min-width: 30px;
   min-height: 30px;
@@ -205,11 +217,13 @@ aside form button:disabled,
   background: transparent;
 }
 
-.navigation-controls button {
+.navigation-controls button,
+.history-controls button {
   font-size: 1.2rem;
 }
 
-.navigation-controls button:disabled {
+.navigation-controls button:disabled,
+.history-controls button:disabled {
   cursor: default;
   opacity: 0.35;
 }
@@ -276,18 +290,21 @@ aside form button:disabled,
   color: #b5bbc1;
 }
 
-.outline-tree {
-  padding-left: 24px;
+.outline-list {
+  position: relative;
 }
 
-.outline-tree[aria-label="Outline items"] {
-  padding-left: 0;
+.outline-item {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
 }
 
 .outline-row {
   display: flex;
   align-items: center;
-  min-height: 29px;
+  height: 100%;
   gap: 3px;
 }
 
@@ -480,6 +497,22 @@ aside form button:disabled,
   margin: 8px 0 0 25px;
   color: #9aa1a8;
   font-size: 0.75rem;
+}
+
+.storage-note[data-status="error"],
+.storage-note-warning {
+  color: #b3541e;
+}
+
+.app-status {
+  margin: 20vh auto 0;
+  color: #818a94;
+  text-align: center;
+}
+
+.app-status-error {
+  max-width: 520px;
+  color: #b3541e;
 }
 
 @media (max-width: 680px) {

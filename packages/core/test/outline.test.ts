@@ -1,3 +1,4 @@
+import { generateNKeysBetween } from "fractional-indexing";
 import { describe, expect, it } from "vitest";
 import { OutlineDocument, OutlineOperationError } from "../src/index.js";
 
@@ -56,7 +57,7 @@ describe("OutlineDocument", () => {
     outline.deleteNode("leaf");
     expect(outline.getNode("leaf")).toBeUndefined();
 
-    expect(outline.undo()).toBe(true);
+    expect(outline.undo()).toBeTruthy();
     expect(outline.getNode("leaf")?.parentId).toBe("parent");
   });
 
@@ -96,9 +97,9 @@ describe("OutlineDocument", () => {
     outline.createNode("task", "Task");
     outline.setCompleted("task", true);
 
-    expect(outline.undo()).toBe(true);
+    expect(outline.undo()).toBeTruthy();
     expect(outline.getNode("task")?.isComplete).toBe(false);
-    expect(outline.redo()).toBe(true);
+    expect(outline.redo()).toBeTruthy();
     expect(outline.getNode("task")?.isComplete).toBe(true);
   });
 
@@ -112,9 +113,9 @@ describe("OutlineDocument", () => {
     expect(outline.getNode("task")?.parentId).toBe("parent");
     expect(outline.getNode("child")?.parentId).toBe("task");
 
-    expect(outline.undo()).toBe(true);
+    expect(outline.undo()).toBeTruthy();
     expect(outline.getNode("task")?.parentId).toBeNull();
-    expect(outline.redo()).toBe(true);
+    expect(outline.redo()).toBeTruthy();
     expect(outline.getNode("task")?.parentId).toBe("parent");
     expect(outline.getNode("child")?.parentId).toBe("task");
   });
@@ -124,5 +125,120 @@ describe("OutlineDocument", () => {
     outline.createNode("first", "First");
 
     expect(() => outline.indentNode("first")).toThrow(OutlineOperationError);
+  });
+
+  it("notifies listeners of every write, including undo and redo", () => {
+    const outline = new OutlineDocument("space-1");
+    const changes: Array<[string, string | undefined]> = [];
+    outline.subscribe((change) =>
+      changes.push([change.nodeId, change.node?.content]),
+    );
+
+    outline.createNode("a", "A");
+    outline.editContent("a", "A2");
+    outline.undo();
+    outline.redo();
+    outline.deleteNode("a");
+
+    expect(changes).toEqual([
+      ["a", "A"],
+      ["a", "A2"],
+      ["a", "A"],
+      ["a", "A2"],
+      ["a", undefined],
+    ]);
+  });
+
+  it("loads saved nodes without history and re-roots unreachable ones", () => {
+    const outline = new OutlineDocument("space-1");
+    const repaired: string[] = [];
+    outline.subscribe((change) => repaired.push(change.nodeId));
+    const base = { spaceId: "space-1", isComplete: false };
+
+    outline.load([
+      { ...base, id: "root", parentId: null, content: "Root", order: "a0" },
+      { ...base, id: "child", parentId: "root", content: "Child", order: "a0" },
+      { ...base, id: "orphan", parentId: "missing", content: "Orphan", order: "a0" },
+      { ...base, id: "x", parentId: "y", content: "X", order: "a0" },
+      { ...base, id: "y", parentId: "x", content: "Y", order: "a0" },
+    ]);
+
+    expect(outline.undo()).toBe(false);
+    expect(outline.getNode("child")?.parentId).toBe("root");
+    expect(outline.getNode("orphan")?.parentId).toBeNull();
+    // Cycle broken at the lowest id; the other node stays beneath it.
+    expect(outline.getNode("x")?.parentId).toBeNull();
+    expect(outline.getNode("y")?.parentId).toBe("x");
+    expect(repaired).toEqual(["orphan", "x"]);
+  });
+
+  it("undoes and redoes a transaction as a single step", () => {
+    const outline = new OutlineDocument("space-1");
+    outline.createNode("a", "Alpha beta");
+    expect(outline.canRedo()).toBe(false);
+
+    outline.transaction(() => {
+      outline.editContent("a", "Alpha");
+      outline.createNode("b", " beta", null, 1);
+    });
+
+    expect(outline.undo()).toEqual(["b", "a"]);
+    expect(outline.getNode("b")).toBeUndefined();
+    expect(outline.getNode("a")?.content).toBe("Alpha beta");
+    expect(outline.canRedo()).toBe(true);
+
+    expect(outline.redo()).toEqual(["a", "b"]);
+    expect(outline.getChildren(null).map((node) => node.content)).toEqual([
+      "Alpha",
+      " beta",
+    ]);
+  });
+
+  it("undoes removeNode, including lifted children, in one step", () => {
+    const outline = new OutlineDocument("space-1");
+    outline.createNode("gone", "Gone");
+    outline.createNode("kid", "Kid", "gone");
+
+    outline.removeNode("gone");
+    expect(outline.getNode("kid")?.parentId).toBeNull();
+
+    outline.undo();
+    expect(outline.getNode("gone")).toBeDefined();
+    expect(outline.getNode("kid")?.parentId).toBe("gone");
+    expect(outline.hasChildren("gone")).toBe(true);
+  });
+
+  it("keeps 100,000 nodes fast to build, query and edit", () => {
+    const outline = new OutlineDocument("space-1");
+    const keys = generateNKeysBetween(null, null, 1000);
+    const nodes = [];
+    for (let i = 0; i < 100_000; i++) {
+      // 100 top-level nodes, each with ~1,000 children.
+      const parentId = i < 100 ? null : `n${i % 100}`;
+      const siblingIndex = i < 100 ? i : Math.floor(i / 100);
+      nodes.push({
+        id: `n${i}`,
+        spaceId: "space-1",
+        parentId,
+        content: `Node ${i}`,
+        order: keys[siblingIndex]!,
+        isComplete: false,
+      });
+    }
+
+    const started = performance.now();
+    outline.load(nodes);
+    for (let i = 0; i < 100; i++) {
+      outline.getChildren(`n${i}`);
+    }
+    outline.createNode("new", "New", "n5", 0);
+    outline.indentNode("n1");
+    outline.undo();
+    const elapsed = performance.now() - started;
+
+    expect(outline.size).toBe(100_001);
+    expect(outline.getChildren("n5")[0]?.id).toBe("new");
+    // Generous bound: scanning every node per call would take many seconds.
+    expect(elapsed).toBeLessThan(3000);
   });
 });

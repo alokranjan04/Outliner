@@ -1,4 +1,7 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+
+/** Children shown per parent before a "Show more" button. */
+const CHILD_PAGE_SIZE = 100;
 
 export interface SidebarSpace {
   readonly id: string;
@@ -31,18 +34,67 @@ export function Sidebar({
   onNavigateToNode,
 }: SidebarProps) {
   const [newSpaceName, setNewSpaceName] = useState("");
-  const [collapsedNodeIds, setCollapsedNodeIds] = useState<ReadonlySet<string>>(
-    new Set(),
+  const index = useMemo(() => {
+    const byId = new Map<string, SidebarNode>();
+    const children = new Map<string | null, SidebarNode[]>();
+    for (const node of nodes) {
+      byId.set(node.id, node);
+      const list = children.get(node.parentId);
+      if (list) {
+        list.push(node);
+      } else {
+        children.set(node.parentId, [node]);
+      }
+    }
+    return { byId, children };
+  }, [nodes]);
+
+  function ancestorsOf(nodeId: string | null): string[] {
+    const ids: string[] = [];
+    const seen = new Set<string>();
+    let current = nodeId === null ? undefined : index.byId.get(nodeId);
+    while (current?.parentId && !seen.has(current.parentId)) {
+      seen.add(current.parentId);
+      ids.push(current.parentId);
+      current = index.byId.get(current.parentId);
+    }
+    return ids;
+  }
+
+  // Start collapsed (large outlines stay light) but always reveal the path to
+  // where the user is.
+  const [expandedNodeIds, setExpandedNodeIds] = useState<ReadonlySet<string>>(
+    () => new Set(ancestorsOf(currentNodeId)),
+  );
+  const [shownCounts, setShownCounts] = useState<ReadonlyMap<string, number>>(
+    new Map(),
   );
 
+  useEffect(() => {
+    const path = ancestorsOf(currentNodeId);
+    if (path.some((id) => !expandedNodeIds.has(id))) {
+      setExpandedNodeIds((expanded) => new Set([...expanded, ...path]));
+    }
+    // Only react to navigation, not to every toggle.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentNodeId, index]);
+
   function toggleNode(id: string) {
-    setCollapsedNodeIds((collapsed) => {
-      const next = new Set(collapsed);
+    setExpandedNodeIds((expanded) => {
+      const next = new Set(expanded);
       if (next.has(id)) {
         next.delete(id);
       } else {
         next.add(id);
       }
+      return next;
+    });
+  }
+
+  function showMore(key: string) {
+    setShownCounts((counts) => {
+      const next = new Map(counts);
+      next.set(key, (counts.get(key) ?? CHILD_PAGE_SIZE) + CHILD_PAGE_SIZE * 5);
       return next;
     });
   }
@@ -58,18 +110,20 @@ export function Sidebar({
   }
 
   function renderNodes(parentId: string | null) {
-    const children = nodes.filter((node) => node.parentId === parentId);
-    if (children.length === 0) {
+    const allChildren = index.children.get(parentId) ?? [];
+    if (allChildren.length === 0) {
       return null;
     }
+    const key = parentId ?? "";
+    const limit = shownCounts.get(key) ?? CHILD_PAGE_SIZE;
+    const children = allChildren.slice(0, limit);
+    const hidden = allChildren.length - children.length;
 
     return (
       <ul className="sidebar-node-list">
         {children.map((node) => {
-          const hasChildren = nodes.some(
-            (candidate) => candidate.parentId === node.id,
-          );
-          const expanded = hasChildren && !collapsedNodeIds.has(node.id);
+          const hasChildren = (index.children.get(node.id)?.length ?? 0) > 0;
+          const expanded = hasChildren && expandedNodeIds.has(node.id);
           return (
             <li key={node.id}>
               <div className="sidebar-node-row">
@@ -99,6 +153,17 @@ export function Sidebar({
             </li>
           );
         })}
+        {hidden > 0 && (
+          <li>
+            <button
+              type="button"
+              className="sidebar-show-more"
+              onClick={() => showMore(key)}
+            >
+              Show {Math.min(hidden, CHILD_PAGE_SIZE * 5).toLocaleString()} more…
+            </button>
+          </li>
+        )}
       </ul>
     );
   }

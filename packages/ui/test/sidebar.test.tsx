@@ -102,4 +102,58 @@ describe("Sidebar", () => {
     await user.click(screen.getByRole("button", { name: "Project" }));
     expect(onNavigateToNode).toHaveBeenCalledWith("project");
   });
+
+  it("starts collapsed, reveals the current item's path, and pages long lists", async () => {
+    const user = userEvent.setup();
+    const many = Array.from({ length: 250 }, (_, i) => ({
+      id: `c${i}`,
+      parentId: "big",
+      content: `Child ${i}`,
+    }));
+    const { rerender } = render(
+      <Sidebar
+        spaces={[{ id: "work", name: "Work" }]}
+        activeSpaceId="work"
+        nodes={[
+          { id: "big", parentId: null, content: "Big" },
+          { id: "other", parentId: null, content: "Other" },
+          { id: "deep", parentId: "other", content: "Deep" },
+          ...many,
+        ]}
+        currentNodeId={null}
+        onSelectSpace={vi.fn()}
+        onCreateSpace={vi.fn()}
+        onNavigateToNode={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: "Child 0" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Deep" })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Expand Big" }));
+    expect(screen.getByRole("button", { name: "Child 99" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Child 100" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Show 150 more…" }));
+    expect(screen.getByRole("button", { name: "Child 249" })).toBeTruthy();
+
+    rerender(
+      <Sidebar
+        spaces={[{ id: "work", name: "Work" }]}
+        activeSpaceId="work"
+        nodes={[
+          { id: "big", parentId: null, content: "Big" },
+          { id: "other", parentId: null, content: "Other" },
+          { id: "deep", parentId: "other", content: "Deep" },
+          ...many,
+        ]}
+        currentNodeId="deep"
+        onSelectSpace={vi.fn()}
+        onCreateSpace={vi.fn()}
+        onNavigateToNode={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Deep" }).getAttribute("aria-current"),
+    ).toBe("location");
+  });
 });
