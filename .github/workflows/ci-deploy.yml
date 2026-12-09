@@ -1,0 +1,123 @@
+name: CI and deploy
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PROJECT_ID: incident-to-fix
+  REGION: asia-south1
+  SERVICE: outliner-web
+  IMAGE: asia-south1-docker.pkg.dev/incident-to-fix/outliner/web
+  # Keyless auth: GitHub's OIDC token is exchanged for short-lived Google
+  # credentials. The provider only accepts this repository's main branch.
+  WIF_PROVIDER: projects/376408342239/locations/global/workloadIdentityPools/outliner-github/providers/github
+  DEPLOYER_SA: outliner-deployer@incident-to-fix.iam.gserviceaccount.com
+  RUNTIME_SA: outliner-runtime@incident-to-fix.iam.gserviceaccount.com
+
+jobs:
+  verify:
+    name: Typecheck, unit tests, build, acceptance tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: |
+          corepack enable
+          corepack pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: corepack pnpm typecheck
+
+      - name: Unit tests
+        run: corepack pnpm test
+
+      - name: Production build
+        run: corepack pnpm build
+
+      # Uses the runner's preinstalled Google Chrome; no browser download.
+      - name: Playwright acceptance tests
+        run: corepack pnpm test:e2e
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+
+  deploy:
+    name: Deploy to Cloud Run
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    environment:
+      name: production
+      url: ${{ steps.deploy.outputs.url }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.DEPLOYER_SA }}
+
+      - uses: google-github-actions/setup-gcloud@v3
+
+      - name: Build and push image
+        run: |
+          gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+          docker build --tag "${IMAGE}:${GITHUB_SHA}" .
+          docker push "${IMAGE}:${GITHUB_SHA}"
+
+      - name: Deploy
+        id: deploy
+        run: |
+          gcloud run deploy "${SERVICE}" \
+            --project="${PROJECT_ID}" \
+            --region="${REGION}" \
+            --image="${IMAGE}:${GITHUB_SHA}" \
+            --service-account="${RUNTIME_SA}" \
+            --port=8080 --cpu=1 --memory=256Mi --concurrency=80 \
+            --min-instances=0 --max-instances=3 \
+            --labels="app=outliner,commit=${GITHUB_SHA::12}" \
+            --quiet
+          url=$(gcloud run services describe "${SERVICE}" \
+            --project="${PROJECT_ID}" --region="${REGION}" \
+            --format='value(status.url)')
+          echo "url=${url}" >> "$GITHUB_OUTPUT"
+
+      # Run the acceptance suite against the live service as a smoke test.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Smoke-test the deployment
+        env:
+          E2E_BASE_URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          corepack enable
+          corepack pnpm install --frozen-lockfile
+          corepack pnpm test:e2e

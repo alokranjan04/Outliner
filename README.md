@@ -35,3 +35,21 @@ Acceptance tests in [`e2e/`](./e2e) follow the case IDs in [milestone-test-cases
 - `apps/web` — runs SQLite (`@sqlite.org/sqlite-wasm`) in a Web Worker on OPFS via the `opfs-sahpool` VFS, so outlines persist across reloads and browser restarts without COOP/COEP headers. The open Space and item are remembered in `localStorage`. Only one tab can hold the database; other tabs show a warning and don't save.
 
 Yjs synchronization, search, attachments, and native application shells remain future work.
+
+## Deployment
+
+The web app is deployed to Cloud Run as a static site served by nginx ([`Dockerfile`](./Dockerfile), [`deploy/nginx.conf`](./deploy/nginx.conf)). All outline data stays in each visitor's browser; the service only serves files.
+
+[`.github/workflows/ci-deploy.yml`](./.github/workflows/ci-deploy.yml) runs typecheck, unit tests, the production build and the Playwright suite on every push and pull request. A push to `main` then builds the image, pushes it to Artifact Registry and deploys it, and finally runs the Playwright suite against the live URL.
+
+| Setting | Value |
+|---|---|
+| Project / region | `incident-to-fix` / `asia-south1` |
+| Service | `outliner-web` — https://outliner-web-376408342239.asia-south1.run.app |
+| Images | `asia-south1-docker.pkg.dev/incident-to-fix/outliner/web` (keeps the 10 newest; deletes others after 30 days) |
+| GitHub → GCP auth | Workload Identity Federation pool `outliner-github`, provider `github`; accepts only this repository (by numeric ID) on `refs/heads/main`. No service-account keys exist. |
+| Deployer | `outliner-deployer@…` — `run.developer`, Artifact Registry writer on `outliner` only, may act as the runtime account only |
+| Runtime | `outliner-runtime@…` — no roles |
+
+Public access (`allUsers` → `run.invoker`) was granted once at the first deploy; the deployer can't change service IAM. To test any running build with Playwright, set `E2E_BASE_URL`, e.g. `E2E_BASE_URL=https://… corepack pnpm test:e2e`.
+

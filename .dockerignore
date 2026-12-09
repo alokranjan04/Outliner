@@ -1,0 +1,12 @@
+**/node_modules
+**/dist
+.git
+.github
+.archify
+e2e
+test-results
+playwright-report
+coverage
+*.md
+Dockerfile
+.dockerignore

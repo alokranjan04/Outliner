@@ -159,6 +159,10 @@ test.describe("002 — Outline editor core", () => {
   test("OUT-002-04: a 100,000-node outline stays virtualized and editable", async ({
     page,
   }) => {
+    test.skip(
+      Boolean(process.env.E2E_BASE_URL),
+      "The ?generate fixture only exists in development builds.",
+    );
     test.setTimeout(180_000);
 
     const started = Date.now();

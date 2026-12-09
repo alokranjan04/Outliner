@@ -1,7 +1,12 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const PORT = 5173;
-const BASE_URL = `http://127.0.0.1:${PORT}`;
+/**
+ * Set E2E_BASE_URL to test an already-running build (a local container or
+ * the deployed Cloud Run service) instead of starting the dev server.
+ */
+const EXTERNAL_URL = process.env.E2E_BASE_URL;
+const BASE_URL = EXTERNAL_URL ?? `http://127.0.0.1:${PORT}`;
 
 /**
  * Acceptance tests for the milestone cases in milestone-test-cases.md.
@@ -32,10 +37,14 @@ export default defineConfig({
       },
     },
   ],
-  webServer: {
-    command: "corepack pnpm dev",
-    url: BASE_URL,
-    reuseExistingServer: !process.env.CI,
-    timeout: 180_000,
-  },
+  ...(EXTERNAL_URL
+    ? {}
+    : {
+        webServer: {
+          command: "corepack pnpm dev",
+          url: BASE_URL,
+          reuseExistingServer: !process.env.CI,
+          timeout: 180_000,
+        },
+      }),
 });
