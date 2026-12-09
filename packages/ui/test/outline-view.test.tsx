@@ -311,4 +311,42 @@ describe("OutlineView", () => {
       "end",
     ]);
   });
+
+  it("filters to matches plus their ancestors, expanded and marked", () => {
+    const node = (id: string, parentId: string | null, order: string) => ({
+      id,
+      parentId,
+      content: id,
+      order,
+      isComplete: false,
+    });
+    render(
+      <OutlineView
+        parentId={null}
+        nodes={[
+          node("Projects", null, "a0"),
+          node("Website", "Projects", "a0"),
+          node("Launch", "Website", "a0"),
+          node("Other", "Website", "a1"),
+          node("Errands", null, "a1"),
+        ]}
+        filter={{ includeIds: new Set(["Launch"]), matchIds: new Set(["Launch"]) }}
+        onDrillDown={vi.fn()}
+        onEditContent={vi.fn()}
+        onToggleComplete={vi.fn()}
+      />,
+    );
+
+    const items = screen.getAllByRole("listitem");
+    expect(items.map((item) => item.querySelector("input")?.value)).toEqual([
+      "Projects",
+      "Website",
+      "Launch",
+    ]);
+    const row = (name: string) =>
+      screen.getByRole("textbox", { name: `Edit note ${name}` }).closest(".outline-row")!;
+    expect(row("Launch").getAttribute("data-match")).toBe("true");
+    expect(row("Website").getAttribute("data-context")).toBe("true");
+    expect(screen.queryByRole("button", { name: /Collapse/ })).toBeNull();
+  });
 });

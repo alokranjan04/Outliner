@@ -1,6 +1,11 @@
 import type { OutlineNode } from "@outliner/core";
 import { MIGRATIONS } from "./schema.js";
-import type { SqlDriver, StorageOp, StoredSpace } from "./types.js";
+import type {
+  SqlDriver,
+  StorageOp,
+  StoreHooks,
+  StoredSpace,
+} from "./types.js";
 
 export class StorageError extends Error {
   override readonly name = "StorageError";
@@ -11,6 +16,7 @@ export class SqliteStore {
   constructor(
     private readonly db: SqlDriver,
     private readonly now: () => number = Date.now,
+    private readonly hooks: StoreHooks = {},
   ) {}
 
   /** Enables foreign keys and brings the schema to the latest version. */
@@ -29,6 +35,7 @@ export class SqliteStore {
         `Database schema v${version} is newer than this app (v${MIGRATIONS.length}).`,
       );
     }
+    const from = version;
     while (version < MIGRATIONS.length) {
       const migration = MIGRATIONS[version]!;
       const next = version + 1;
@@ -37,6 +44,9 @@ export class SqliteStore {
         this.db.exec(`PRAGMA user_version = ${next}`);
       });
       version = next;
+    }
+    if (from !== version) {
+      this.db.transaction(() => this.hooks.afterMigrate?.(from, version));
     }
     return version;
   }
@@ -129,6 +139,7 @@ export class SqliteStore {
             at,
           ],
         );
+        this.hooks.afterPutNode?.(node);
         return;
       }
       case "deleteNode":
@@ -137,6 +148,7 @@ export class SqliteStore {
            WHERE space_id = ? AND id = ? AND deleted_at IS NULL`,
           [at, at, op.spaceId, op.nodeId],
         );
+        this.hooks.afterDeleteNode?.(op.spaceId, op.nodeId);
         return;
     }
   }

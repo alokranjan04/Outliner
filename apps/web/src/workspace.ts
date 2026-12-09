@@ -10,7 +10,11 @@ import {
   type StorageAdapter,
   type StorageMode,
 } from "@outliner/storage";
-import { WorkerStorageAdapter } from "./storage/worker-storage.js";
+import type { SearchResult, TagCount } from "@outliner/search";
+import {
+  WorkerStorageAdapter,
+  type SearchAdapter,
+} from "./storage/worker-storage.js";
 
 const UI_STATE_KEY = "outliner:ui-state";
 
@@ -32,11 +36,15 @@ export interface Workspace {
   subscribeSaveState(listener: () => void): () => void;
   /** Remembers which Space and item are open, for the next visit. */
   rememberLocation(): void;
+  /** Searches the active Space after saving pending edits. */
+  search(query: string): Promise<SearchResult>;
+  /** Tags used in the active Space, after saving pending edits. */
+  listTags(): Promise<readonly TagCount[]>;
 }
 
 /** Loads saved Spaces and starts saving every change to them. */
 export async function openWorkspace(
-  adapter: StorageAdapter = new WorkerStorageAdapter(
+  adapter: StorageAdapter & SearchAdapter = new WorkerStorageAdapter(
     new Worker(new URL("./storage/sqlite.worker.ts", import.meta.url), {
       type: "module",
     }),
@@ -94,6 +102,23 @@ export async function openWorkspace(
       return () => {
         listeners.delete(listener);
       };
+    },
+    async search(query) {
+      const spaceId = catalog.getActiveSpace()?.id;
+      if (!spaceId) {
+        return { nodeIds: [], truncated: false };
+      }
+      // Index updates ride along with saves, so save first: no stale hits.
+      await queue.flush().catch(() => undefined);
+      return adapter.search(spaceId, query);
+    },
+    async listTags() {
+      const spaceId = catalog.getActiveSpace()?.id;
+      if (!spaceId) {
+        return [];
+      }
+      await queue.flush().catch(() => undefined);
+      return adapter.listTags(spaceId);
     },
     rememberLocation() {
       const state: UiState = {

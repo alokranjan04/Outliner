@@ -14,6 +14,11 @@ export interface SidebarNode {
   readonly content: string;
 }
 
+export interface SidebarTag {
+  readonly label: string;
+  readonly count: number;
+}
+
 export interface SidebarProps {
   readonly spaces: readonly SidebarSpace[];
   readonly activeSpaceId: string | null;
@@ -22,6 +27,11 @@ export interface SidebarProps {
   readonly onSelectSpace: (spaceId: string) => void;
   readonly onCreateSpace: (name: string) => void;
   readonly onNavigateToNode: (nodeId: string) => void;
+  /** Tags in the active Space; shows a Tags section when given. */
+  readonly tags?: readonly SidebarTag[];
+  /** The tag currently filtering the outline, if any. */
+  readonly activeTag?: string | null;
+  readonly onSelectTag?: (label: string) => void;
 }
 
 export function Sidebar({
@@ -32,6 +42,9 @@ export function Sidebar({
   onSelectSpace,
   onCreateSpace,
   onNavigateToNode,
+  tags,
+  activeTag = null,
+  onSelectTag,
 }: SidebarProps) {
   const [newSpaceName, setNewSpaceName] = useState("");
   const index = useMemo(() => {
@@ -197,6 +210,29 @@ export function Sidebar({
           ) : (
             renderNodes(null)
           )}
+        </nav>
+      )}
+      {activeSpaceId !== null && tags && tags.length > 0 && (
+        <nav aria-label="Tags" className="sidebar-tags">
+          <h3>Tags</h3>
+          <ul>
+            {tags.map((tag) => (
+              <li key={tag.label}>
+                <button
+                  type="button"
+                  className="sidebar-tag"
+                  aria-pressed={activeTag === tag.label}
+                  aria-label={`#${tag.label}, ${tag.count} ${tag.count === 1 ? "item" : "items"}`}
+                  onClick={() => onSelectTag?.(tag.label)}
+                >
+                  <span className="sidebar-tag-label">#{tag.label}</span>
+                  <span className="sidebar-tag-count" aria-hidden="true">
+                    {tag.count.toLocaleString()}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
         </nav>
       )}
       <form onSubmit={handleSubmit}>

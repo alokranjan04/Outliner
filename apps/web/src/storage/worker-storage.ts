@@ -1,3 +1,4 @@
+import type { SearchResult, TagCount } from "@outliner/search";
 import type {
   OpenedStorage,
   StorageAdapter,
@@ -12,10 +13,19 @@ type Pending = {
 
 type RequestBody =
   | { readonly type: "open" }
-  | { readonly type: "apply"; readonly ops: readonly StorageOp[] };
+  | { readonly type: "apply"; readonly ops: readonly StorageOp[] }
+  | { readonly type: "search"; readonly spaceId: string; readonly query: string }
+  | { readonly type: "listTags"; readonly spaceId: string }
+  | { readonly type: "rebuildSearch" };
+
+/** Search and tag queries answered by the same worker that stores data. */
+export interface SearchAdapter {
+  search(spaceId: string, query: string): Promise<SearchResult>;
+  listTags(spaceId: string): Promise<readonly TagCount[]>;
+}
 
 /** Talks to the SQLite worker; requests are answered in order. */
-export class WorkerStorageAdapter implements StorageAdapter {
+export class WorkerStorageAdapter implements StorageAdapter, SearchAdapter {
   private nextId = 1;
   private readonly pending = new Map<number, Pending>();
 
@@ -45,7 +55,21 @@ export class WorkerStorageAdapter implements StorageAdapter {
     if (!response.result) {
       throw new Error("Storage worker returned no data.");
     }
-    return response.result;
+    return response.result as OpenedStorage;
+  }
+
+  async search(spaceId: string, query: string): Promise<SearchResult> {
+    const response = await this.send({ type: "search", spaceId, query });
+    return response.result as SearchResult;
+  }
+
+  async listTags(spaceId: string): Promise<readonly TagCount[]> {
+    const response = await this.send({ type: "listTags", spaceId });
+    return response.result as readonly TagCount[];
+  }
+
+  async rebuildSearch(): Promise<void> {
+    await this.send({ type: "rebuildSearch" });
   }
 
   async apply(ops: readonly StorageOp[]): Promise<void> {

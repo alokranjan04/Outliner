@@ -94,3 +94,15 @@ export async function dragRow(
   });
   await page.mouse.up();
 }
+
+/**
+ * Waits until the visible outline matches. Use after anything asynchronous,
+ * such as a search, which filters the outline after a short pause.
+ */
+export async function expectOutline(
+  page: Page,
+  expected: readonly string[],
+): Promise<void> {
+  await expect.poll(() => outlineShape(page)).toEqual(expected);
+}
+

@@ -17,5 +17,6 @@ export type {
   StorageAdapter,
   StorageMode,
   StorageOp,
+  StoreHooks,
   StoredSpace,
 } from "./types.js";

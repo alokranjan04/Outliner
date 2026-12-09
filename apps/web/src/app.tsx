@@ -7,7 +7,12 @@ import {
   type FormEvent,
 } from "react";
 import type { OutlineDocument, OutlineNode } from "@outliner/core";
-import { OutlineView, type OutlineFocusRequest } from "@outliner/ui/outline";
+import type { TagCount } from "@outliner/search";
+import {
+  OutlineView,
+  type OutlineFilter,
+  type OutlineFocusRequest,
+} from "@outliner/ui/outline";
 import { Sidebar } from "@outliner/ui/sidebar";
 import type { SaveState, Workspace } from "./workspace.js";
 import "./app.css";
@@ -16,6 +21,16 @@ const MOD_KEY =
   typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform)
     ? "⌘"
     : "Ctrl";
+
+const SEARCH_DELAY_MS = 150;
+const TAG_REFRESH_DELAY_MS = 400;
+
+interface SearchState {
+  /** The query these results answer. */
+  readonly query: string;
+  readonly matchIds: ReadonlySet<string>;
+  readonly truncated: boolean;
+}
 
 export interface AppProps {
   readonly workspace: Workspace;
@@ -30,6 +45,13 @@ export function App({ workspace }: AppProps) {
   const [revision, setRevision] = useState(0);
   const [newItem, setNewItem] = useState("");
   const titleRef = useRef<HTMLInputElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const [searchText, setSearchText] = useState("");
+  const [search, setSearch] = useState<SearchState | null>(null);
+  // Rows created or edited during a search stay visible until it changes.
+  const [keptIds, setKeptIds] = useState<ReadonlySet<string>>(new Set());
+  const [tags, setTags] = useState<readonly TagCount[]>([]);
+  const searchRequest = useRef(0);
   const [focusRequest, setFocusRequest] = useState<OutlineFocusRequest | null>(
     null,
   );
@@ -52,6 +74,112 @@ export function App({ workspace }: AppProps) {
     workspace.rememberLocation();
   }, [workspace, revision]);
 
+  // ---- Search (specs/004-search-and-tags.md) -------------------------------
+  const activeSpaceId = activeSpace?.id ?? null;
+  const trimmedSearch = searchText.trim();
+
+  useEffect(() => {
+    const request = ++searchRequest.current;
+    if (trimmedSearch === "") {
+      setSearch(null);
+      setKeptIds(new Set());
+      return;
+    }
+    const timer = setTimeout(() => {
+      workspace.search(trimmedSearch).then(
+        (result) => {
+          if (request === searchRequest.current) {
+            setSearch({
+              query: trimmedSearch,
+              matchIds: new Set(result.nodeIds),
+              truncated: result.truncated,
+            });
+            setKeptIds(new Set());
+          }
+        },
+        (error: unknown) => console.error("Search failed:", error),
+      );
+    }, SEARCH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [workspace, trimmedSearch, activeSpaceId]);
+
+  // Tag counts follow edits, a moment after they're saved.
+  useEffect(() => {
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      workspace.listTags().then(
+        (next) => {
+          if (!cancelled) {
+            setTags(next);
+          }
+        },
+        (error: unknown) => console.error("Listing tags failed:", error),
+      );
+    }, TAG_REFRESH_DELAY_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [workspace, revision, activeSpaceId]);
+
+  const filter = useMemo<OutlineFilter | null>(() => {
+    if (!search) {
+      return null;
+    }
+    return {
+      matchIds: search.matchIds,
+      includeIds: keptIds.size === 0
+        ? search.matchIds
+        : new Set([...search.matchIds, ...keptIds]),
+    };
+  }, [search, keptIds]);
+
+  // Matches inside the item being viewed, in outline order.
+  const matchesInView = useMemo(() => {
+    if (!search) {
+      return [];
+    }
+    const inView = (id: string) => {
+      if (currentNodeId === null) {
+        return true;
+      }
+      let node = outline?.getNode(id);
+      while (node?.parentId) {
+        if (node.parentId === currentNodeId) {
+          return true;
+        }
+        node = outline?.getNode(node.parentId);
+      }
+      return false;
+    };
+    return nodes.filter((node) => search.matchIds.has(node.id) && inView(node.id));
+  }, [search, nodes, currentNodeId, outline]);
+
+  const activeTag = /^#(\S+)$/.exec(trimmedSearch)?.[1]?.toLowerCase() ?? null;
+
+  function keepVisible(nodeId: string | undefined) {
+    if (search && nodeId !== undefined && !keptIds.has(nodeId)) {
+      setKeptIds((current) => new Set([...current, nodeId]));
+    }
+  }
+
+  function clearSearch() {
+    setSearchText("");
+  }
+
+  function selectTag(label: string) {
+    setSearchText((current) =>
+      current.trim().toLowerCase() === `#${label}` ? "" : `#${label}`,
+    );
+  }
+
+  function focusFirstMatch() {
+    const first = matchesInView[0];
+    if (first) {
+      setFocusRequest({ nodeId: first.id, caret: first.content.length });
+    }
+  }
+
   // If undo removed the item being viewed, fall back to the Space's top level.
   useEffect(() => {
     if (currentNodeId !== null && !currentNode) {
@@ -69,12 +197,21 @@ export function App({ workspace }: AppProps) {
         return;
       }
       const key = event.key.toLowerCase();
+      if (key === "k" && !event.shiftKey) {
+        event.preventDefault();
+        searchRef.current?.focus();
+        searchRef.current?.select();
+        return;
+      }
       const wantsUndo = key === "z" && !event.shiftKey;
       const wantsRedo = (key === "z" && event.shiftKey) || key === "y";
       if (!wantsUndo && !wantsRedo) {
         return;
       }
       const target = event.target;
+      if (target === searchRef.current) {
+        return;
+      }
       if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
         const nodeId = target.dataset.nodeId;
         if (nodeId !== undefined) {
@@ -151,6 +288,7 @@ export function App({ workspace }: AppProps) {
 
   function selectSpace(spaceId: string) {
     catalog.selectSpace(spaceId);
+    clearSearch();
     refresh();
   }
 
@@ -162,6 +300,7 @@ export function App({ workspace }: AppProps) {
     }
     const id = crypto.randomUUID();
     outline.createNode(id, content, catalog.getSelectedNodeId());
+    keepVisible(id);
     setNewItem("");
     setFocusRequest({ nodeId: id, caret: content.length });
     refresh();
@@ -177,23 +316,27 @@ export function App({ workspace }: AppProps) {
     }
     const id = crypto.randomUUID();
     outline.createNode(id, content, parentId, index);
+    keepVisible(id);
     refresh();
     return id;
   }
 
   function indentNode(nodeId: string) {
     outline?.indentNode(nodeId);
+    keepVisible(nodeId);
     refresh();
   }
 
   function outdentNode(nodeId: string) {
     outline?.outdentNode(nodeId);
+    keepVisible(nodeId);
     refresh();
   }
 
   function moveNode(nodeId: string, parentId: string | null, index: number) {
     try {
       outline?.moveNode(nodeId, parentId, index);
+      keepVisible(nodeId);
     } catch (error) {
       console.warn("Move rejected:", error);
     }
@@ -243,6 +386,7 @@ export function App({ workspace }: AppProps) {
       return;
     }
     outline.editContent(nodeId, content);
+    keepVisible(nodeId);
     refresh();
   }
 
@@ -276,6 +420,9 @@ export function App({ workspace }: AppProps) {
         onSelectSpace={selectSpace}
         onCreateSpace={addSpace}
         onNavigateToNode={selectNode}
+        tags={tags}
+        activeTag={activeTag}
+        onSelectTag={selectTag}
       />
       <main className="workspace">
         <header className="topbar">
@@ -319,6 +466,29 @@ export function App({ workspace }: AppProps) {
             >
               ↷
             </button>
+          </div>
+          <div className="search" role="search">
+            <span className="search-icon" aria-hidden="true">
+              ⌕
+            </span>
+            <input
+              ref={searchRef}
+              type="search"
+              aria-label="Search this Space"
+              placeholder={`Search  ${MOD_KEY}+K`}
+              value={searchText}
+              onChange={(event) => setSearchText(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  clearSearch();
+                  event.currentTarget.blur();
+                } else if (event.key === "Enter") {
+                  event.preventDefault();
+                  focusFirstMatch();
+                }
+              }}
+            />
           </div>
           <nav aria-label="Breadcrumbs" className="breadcrumbs">
             <button type="button" onClick={navigateHome}>
@@ -365,8 +535,26 @@ export function App({ workspace }: AppProps) {
               }}
             />
           </h1>
+          {search && (
+            <p className="search-summary" aria-live="polite">
+              {matchesInView.length === 0 ? (
+                <>No matches for “{search.query}”</>
+              ) : (
+                <>
+                  {matchesInView.length.toLocaleString()}{" "}
+                  {matchesInView.length === 1 ? "match" : "matches"} for “
+                  {search.query}”
+                  {search.truncated && " (showing the first 10,000)"}
+                </>
+              )}
+              <button type="button" onClick={clearSearch}>
+                Clear search
+              </button>
+            </p>
+          )}
           <OutlineView
             nodes={nodes}
+            filter={filter}
             parentId={currentNodeId}
             onDrillDown={selectNode}
             onEditContent={editContent}
@@ -397,7 +585,8 @@ export function App({ workspace }: AppProps) {
             </button>
           </form>
           <p className="keyboard-hint">
-            <kbd>{MOD_KEY}</kbd>+<kbd>Z</kbd> undo ·{" "}
+            <kbd>{MOD_KEY}</kbd>+<kbd>K</kbd> search (type <kbd>#tag</kbd> to
+            filter by tag) · <kbd>{MOD_KEY}</kbd>+<kbd>Z</kbd> undo ·{" "}
             <kbd>{MOD_KEY}</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> redo ·{" "}
             <kbd>Enter</kbd> new row · <kbd>Tab</kbd> nest under row above ·{" "}
             <kbd>Shift</kbd>+<kbd>Tab</kbd> move out · <kbd>{MOD_KEY}</kbd>+

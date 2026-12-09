@@ -21,6 +21,17 @@ export interface OutlineViewNode {
   readonly isComplete: boolean;
 }
 
+/**
+ * Shows only part of the outline, e.g. search results. Rows in `includeIds`
+ * are shown with their ancestors (for context) and everything is expanded.
+ */
+export interface OutlineFilter {
+  /** Rows to show (matches plus any the user is working on). */
+  readonly includeIds: ReadonlySet<string>;
+  /** Rows to highlight as matches. */
+  readonly matchIds: ReadonlySet<string>;
+}
+
 export interface OutlineFocusRequest {
   readonly nodeId: string;
   readonly caret: number;
@@ -93,6 +104,8 @@ export interface OutlineViewProps {
   readonly runAsOneStep?: (work: () => void) => void;
   /** Ask the view to focus a row (e.g. after the parent created it). */
   readonly focusRequest?: OutlineFocusRequest | null;
+  /** When set, show only these rows and their ancestors. */
+  readonly filter?: OutlineFilter | null;
 }
 
 export function OutlineView({
@@ -109,6 +122,7 @@ export function OutlineView({
   onMoveNode,
   runAsOneStep,
   focusRequest,
+  filter = null,
 }: OutlineViewProps) {
   const [collapsedNodeIds, setCollapsedNodeIds] = useState<ReadonlySet<string>>(
     new Set(),
@@ -165,10 +179,39 @@ export function OutlineView({
     [index],
   );
 
+  // With a filter: the included rows plus every ancestor, for context.
+  const filterVisible = useMemo(() => {
+    if (!filter) {
+      return null;
+    }
+    const visible = new Set<string>();
+    for (const id of filter.includeIds) {
+      let current = index.byId.get(id);
+      while (current && !visible.has(current.id)) {
+        visible.add(current.id);
+        current =
+          current.parentId === null ? undefined : index.byId.get(current.parentId);
+      }
+    }
+    return visible;
+  }, [filter, index]);
+
+  const visibleChildrenOf = useCallback(
+    (currentParentId: string | null): readonly OutlineViewNode[] => {
+      const children = childrenOf(currentParentId);
+      return filterVisible
+        ? children.filter((child) => filterVisible.has(child.id))
+        : children;
+    },
+    [childrenOf, filterVisible],
+  );
+
   const isExpanded = useCallback(
     (nodeId: string): boolean =>
-      hasChildren(nodeId) && !collapsedNodeIds.has(nodeId),
-    [hasChildren, collapsedNodeIds],
+      filterVisible
+        ? visibleChildrenOf(nodeId).length > 0
+        : hasChildren(nodeId) && !collapsedNodeIds.has(nodeId),
+    [filterVisible, visibleChildrenOf, hasChildren, collapsedNodeIds],
   );
 
   // Rows on screen, top to bottom. Iterative so deep outlines can't overflow
@@ -177,7 +220,7 @@ export function OutlineView({
     const result: VisibleRow[] = [];
     const stack: VisibleRow[] = [];
     const pushChildren = (id: string | null, depth: number) => {
-      const children = childrenOf(id);
+      const children = visibleChildrenOf(id);
       for (let i = children.length - 1; i >= 0; i--) {
         stack.push({ node: children[i]!, depth });
       }
@@ -191,7 +234,7 @@ export function OutlineView({
       }
     }
     return result;
-  }, [childrenOf, isExpanded, parentId]);
+  }, [visibleChildrenOf, isExpanded, parentId]);
 
   const rowIndexById = useMemo(() => {
     const map = new Map<string, number>();
@@ -573,9 +616,13 @@ export function OutlineView({
         data-row-id={node.id}
         data-dragging={draggingId === node.id ? "true" : undefined}
         data-drop={dropTarget?.rowId === node.id ? dropTarget.zone : undefined}
+        data-match={filter?.matchIds.has(node.id) ? "true" : undefined}
+        data-context={
+          filter && !filter.includeIds.has(node.id) ? "true" : undefined
+        }
         style={{ marginLeft: depth * INDENT_PX }}
       >
-        {nodeHasChildren ? (
+        {nodeHasChildren && !filter ? (
           <button
             type="button"
             className="outline-expander"

@@ -16,6 +16,17 @@ export interface SqlDriver {
   transaction<T>(work: () => T): T;
 }
 
+/**
+ * Called by {@link SqliteStore} inside its write transaction, so derived
+ * data (such as tags) is saved atomically with the node it comes from.
+ */
+export interface StoreHooks {
+  afterPutNode?(node: OutlineNode): void;
+  afterDeleteNode?(spaceId: string, nodeId: string): void;
+  /** After migrations ran, with the schema versions before and after. */
+  afterMigrate?(fromVersion: number, toVersion: number): void;
+}
+
 export type StorageOp =
   | { readonly type: "putSpace"; readonly space: SpaceSummary }
   | { readonly type: "putNode"; readonly node: OutlineNode }

@@ -203,6 +203,9 @@ importers:
       '@outliner/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@outliner/search':
+        specifier: workspace:*
+        version: link:../../packages/search
       '@outliner/storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -237,6 +240,19 @@ importers:
       fractional-indexing:
         specifier: ^4.0.0
         version: 4.0.0
+
+  packages/search:
+    dependencies:
+      '@outliner/core':
+        specifier: workspace:*
+        version: link:../core
+      '@outliner/storage':
+        specifier: workspace:*
+        version: link:../storage
+    devDependencies:
+      '@sqlite.org/sqlite-wasm':
+        specifier: 3.54.1-build1
+        version: 3.54.1-build1
 
   packages/storage:
     dependencies:

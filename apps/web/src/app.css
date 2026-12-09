@@ -228,6 +228,107 @@ aside form button:disabled,
   opacity: 0.35;
 }
 
+.search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  order: 3;
+  flex: 0 1 260px;
+  margin-left: auto;
+}
+
+.search-icon {
+  position: absolute;
+  left: 9px;
+  color: #9aa2aa;
+  pointer-events: none;
+}
+
+.search input {
+  width: 100%;
+  min-width: 0;
+  padding: 6px 10px 6px 28px;
+  border: 1px solid #e3e6e9;
+  border-radius: 7px;
+  color: #303942;
+  background: #f7f8f9;
+}
+
+.search input:focus {
+  border-color: #b7cdef;
+  outline: 0;
+  background: #fff;
+}
+
+.search input::placeholder {
+  color: #a3aab1;
+}
+
+.search-summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: -8px 0 10px 42px;
+  color: #68717b;
+  font-size: 0.85rem;
+}
+
+.search-summary button {
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 5px;
+  color: #4a74b8;
+  background: #eef3fb;
+  font-size: 0.8rem;
+}
+
+.outline-row[data-match="true"] .outline-text {
+  background: #fff6cc;
+}
+
+.outline-row[data-match="true"] .outline-text:focus {
+  background: #fff0b0;
+}
+
+.outline-row[data-context="true"] .outline-text,
+.outline-row[data-context="true"] .outline-completion {
+  color: #a4abb2;
+}
+
+.sidebar-tags {
+  margin-top: 14px;
+}
+
+.sidebar-tags h3 {
+  margin: 0 6px 6px;
+  color: #414950;
+  font-size: 0.8rem;
+  font-weight: 650;
+}
+
+.sidebar-tag {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 9px;
+}
+
+.sidebar-tag[aria-pressed="true"] {
+  color: #2e3740 !important;
+  background: #e6e8ea !important;
+  font-weight: 650;
+}
+
+.sidebar-tag:hover {
+  background: #eceef0;
+}
+
+.sidebar-tag-count {
+  color: #9aa2aa;
+  font-size: 0.8rem;
+}
+
 .breadcrumbs {
   display: flex;
   align-items: center;

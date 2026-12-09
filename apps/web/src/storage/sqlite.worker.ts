@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
 import sqlite3InitModule from "@sqlite.org/sqlite-wasm";
+import { SearchIndex } from "@outliner/search";
 import {
   SqliteStore,
   createSqliteWasmDriver,
@@ -14,6 +15,7 @@ const DB_FILE = "/outliner.sqlite3";
 
 interface OpenStore {
   readonly store: SqliteStore;
+  readonly search: SearchIndex;
   readonly mode: StorageMode;
   readonly reason?: string;
 }
@@ -66,9 +68,13 @@ async function openStore(): Promise<OpenStore> {
     }
   }
 
-  const store = new SqliteStore(createSqliteWasmDriver(db));
+  const driver = createSqliteWasmDriver(db);
+  const search = new SearchIndex(driver);
+  const store = new SqliteStore(driver, Date.now, search.hooks);
   store.migrate();
-  return reason === undefined ? { store, mode } : { store, mode, reason };
+  return reason === undefined
+    ? { store, search, mode }
+    : { store, search, mode, reason };
 }
 
 scope.onmessage = async (event: MessageEvent<StorageRequest>) => {
@@ -76,8 +82,19 @@ scope.onmessage = async (event: MessageEvent<StorageRequest>) => {
   let response: StorageResponse;
   try {
     opening ??= openStore();
-    const { store, mode, reason } = await opening;
-    if (request.type === "open") {
+    const { store, search, mode, reason } = await opening;
+    if (request.type === "search") {
+      response = {
+        id: request.id,
+        ok: true,
+        result: search.search(request.spaceId, request.query),
+      };
+    } else if (request.type === "listTags") {
+      response = { id: request.id, ok: true, result: search.listTags(request.spaceId) };
+    } else if (request.type === "rebuildSearch") {
+      search.rebuild();
+      response = { id: request.id, ok: true };
+    } else if (request.type === "open") {
       response = {
         id: request.id,
         ok: true,

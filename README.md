@@ -34,7 +34,9 @@ Acceptance tests in [`e2e/`](./e2e) follow the case IDs in [milestone-test-cases
 - `packages/storage` — versioned SQLite schema from [database-design.md](./database-design.md) (space-scoped rows, composite parent foreign key, tombstoned deletes), a platform-neutral `SqlDriver`/`StorageAdapter` boundary, and a batching save queue that retries failed writes.
 - `apps/web` — runs SQLite (`@sqlite.org/sqlite-wasm`) in a Web Worker on OPFS via the `opfs-sahpool` VFS, so outlines persist across reloads and browser restarts without COOP/COEP headers. The open Space and item are remembered in `localStorage`. Only one tab can hold the database; other tabs show a warning and don't save.
 
-Yjs synchronization, search, attachments, and native application shells remain future work.
+- `packages/search` — search and tags ([spec](./specs/004-search-and-tags.md)): inline `#tags` (case-insensitive), accent-insensitive prefix search over an FTS5 index kept in step by triggers, tag counts per Space, and a rebuild from `nodes`. The outline filters in place (`Ctrl/⌘+K`), within the Space and item being viewed.
+
+Yjs synchronization, attachments, and native application shells remain future work.
 
 ## Deployment
 

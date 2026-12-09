@@ -41,6 +41,8 @@ For each numbered feature in plan §4, follow the plan's sequence:
 
 ### 004 — Search and tags (US-11, US-12)
 
+Decisions and Given/When/Then criteria: [specs/004-search-and-tags.md](./specs/004-search-and-tags.md). Covered by `packages/search/test` (unit + FTS5 integration) and `e2e/search.spec.ts` (Playwright).
+
 | ID | Case | Setup and action | Expected result | Level |
 |---|---|---|---|---|
 | SRCH-004-01 | Search indexed node content | Add searchable text, query it through the UI, then edit/remove the text. | Results identify the correct node; index updates do not leave stale results. | FTS5 integration + Playwright |
