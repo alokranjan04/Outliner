@@ -1,0 +1,23 @@
+{
+  "name": "@outliner/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "corepack pnpm --filter @outliner/core build && corepack pnpm --filter @outliner/ui build && vite --host 127.0.0.1",
+    "build": "corepack pnpm --filter @outliner/core build && corepack pnpm --filter @outliner/ui build && tsc --noEmit && vite build",
+    "typecheck": "corepack pnpm --filter @outliner/core build && corepack pnpm --filter @outliner/ui build && tsc --noEmit"
+  },
+  "dependencies": {
+    "@outliner/core": "workspace:*",
+    "@outliner/ui": "workspace:*",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "vite": "^8.4.2"
+  }
+}

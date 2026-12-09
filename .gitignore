@@ -4,3 +4,7 @@
 /.archify/**/*.delivery.json
 /.archify/**/*.finalize.json
 /.archify/**/*.finalize-summary.json
+
+node_modules/
+**/dist/
+coverage/
