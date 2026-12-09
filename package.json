@@ -8,9 +8,10 @@
   "scripts": {
     "dev": "corepack pnpm --filter @outliner/web dev",
     "build": "corepack pnpm --recursive --if-present build",
-    "test": "corepack pnpm --recursive --if-present test",
-    "typecheck": "corepack pnpm --recursive --if-present typecheck && tsc -p e2e/tsconfig.json",
-    "test:e2e": "playwright test"
+    "test": "corepack pnpm build:packages && corepack pnpm --recursive --if-present test",
+    "typecheck": "corepack pnpm build:packages && corepack pnpm --recursive --if-present typecheck && tsc -p e2e/tsconfig.json",
+    "test:e2e": "playwright test",
+    "build:packages": "corepack pnpm --recursive --filter \"./packages/*\" build"
   },
   "devDependencies": {
     "@playwright/test": "1.65.2",
