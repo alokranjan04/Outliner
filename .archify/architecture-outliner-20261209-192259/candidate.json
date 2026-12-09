@@ -1,0 +1,173 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Outliner v1 logical architecture",
+    "locale": "en",
+    "output": ".archify/architecture-outliner-20261209-192259/outliner-architecture.html",
+    "quality_profile": "showcase"
+  },
+  "components": [
+    {
+      "id": "user",
+      "type": "external",
+      "label": "User",
+      "sublabel": "Web, desktop, or mobile",
+      "pos": [40, 260],
+      "size": [120, 64]
+    },
+    {
+      "id": "clients",
+      "type": "frontend",
+      "label": "App shells",
+      "sublabel": "React + Vite PWA / Tauri / Capacitor",
+      "pos": [240, 260],
+      "size": [175, 72]
+    },
+    {
+      "id": "ui",
+      "type": "frontend",
+      "label": "Shared UI",
+      "sublabel": "Outline, breadcrumbs, sidebar",
+      "pos": [485, 260],
+      "size": [165, 72]
+    },
+    {
+      "id": "core",
+      "type": "backend",
+      "label": "Core",
+      "sublabel": "Outline commands, undo/redo",
+      "pos": [725, 260],
+      "size": [165, 72]
+    },
+    {
+      "id": "storage",
+      "type": "backend",
+      "label": "Storage adapters",
+      "sublabel": "Web / Tauri / Capacitor",
+      "pos": [960, 125],
+      "size": [170, 72]
+    },
+    {
+      "id": "sqlite",
+      "type": "database",
+      "label": "SQLite per Space",
+      "sublabel": "sqlite-wasm or native; FTS5",
+      "pos": [1195, 125],
+      "size": [185, 72]
+    },
+    {
+      "id": "sync",
+      "type": "security",
+      "label": "Yjs sync",
+      "sublabel": "One document per Space; client encryption",
+      "pos": [960, 285],
+      "size": [190, 72]
+    },
+    {
+      "id": "relay",
+      "type": "cloud",
+      "label": "Self-hostable relay",
+      "sublabel": "WebSocket + ciphertext blob store",
+      "pos": [1215, 285],
+      "size": [190, 72]
+    },
+    {
+      "id": "files",
+      "type": "backend",
+      "label": "Files package",
+      "sublabel": "SHA-256, extraction, previews",
+      "pos": [960, 475],
+      "size": [190, 72]
+    },
+    {
+      "id": "local-files",
+      "type": "database",
+      "label": "Local file store",
+      "sublabel": "Browser OPFS or app data folder",
+      "pos": [1215, 475],
+      "size": [190, 72]
+    }
+  ],
+  "connections": [
+    {
+      "id": "user-to-clients",
+      "from": "user",
+      "to": "clients",
+      "label": "uses",
+      "variant": "emphasis"
+    },
+    {
+      "id": "clients-to-ui",
+      "from": "clients",
+      "to": "ui"
+    },
+    {
+      "id": "ui-to-core",
+      "from": "ui",
+      "to": "core",
+      "label": "domain commands",
+      "variant": "emphasis"
+    },
+    {
+      "id": "core-to-storage",
+      "from": "core",
+      "to": "storage",
+      "label": "persists local state"
+    },
+    {
+      "id": "storage-to-sqlite",
+      "from": "storage",
+      "to": "sqlite"
+    },
+    {
+      "id": "core-to-sync",
+      "from": "core",
+      "to": "sync",
+      "label": "applies Space changes"
+    },
+    {
+      "id": "sync-to-relay",
+      "from": "sync",
+      "to": "relay",
+      "variant": "security"
+    },
+    {
+      "id": "core-to-files",
+      "from": "core",
+      "to": "files",
+      "label": "attachment operations"
+    },
+    {
+      "id": "files-to-local",
+      "from": "files",
+      "to": "local-files"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Platform adapters",
+      "items": [
+        "Web uses sqlite-wasm on OPFS and browser file storage.",
+        "Tauri and Capacitor use native SQLite and app file storage."
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Security and sync",
+      "items": [
+        "Clients encrypt sync payloads with XChaCha20-Poly1305.",
+        "The relay transports ciphertext; it is not the plaintext authority."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Plan-based scope",
+      "items": [
+        "This is a logical design inferred from plan.md, not verified implementation topology.",
+        "SQLite/Yjs crash recovery and local-at-rest encryption remain open decisions."
+      ]
+    }
+  ]
+}

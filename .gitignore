@@ -1,0 +1,6 @@
+# Archify validation evidence generated locally
+/.archify/**/review-*/
+/.archify/**/*.browser-check.json
+/.archify/**/*.delivery.json
+/.archify/**/*.finalize.json
+/.archify/**/*.finalize-summary.json
