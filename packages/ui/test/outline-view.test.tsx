@@ -1,0 +1,252 @@
+// @vitest-environment jsdom
+
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { OutlineView } from "../src/outline-view.js";
+
+afterEach(cleanup);
+
+describe("OutlineView", () => {
+  it("shows nested nodes and emits drilldown and completion actions", async () => {
+    const user = userEvent.setup();
+    const onDrillDown = vi.fn();
+    const onEditContent = vi.fn();
+    const onToggleComplete = vi.fn();
+
+    render(
+      <OutlineView
+        parentId={null}
+        nodes={[
+          {
+            id: "project",
+            parentId: null,
+            content: "Project",
+            order: "a0",
+            isComplete: false,
+          },
+          {
+            id: "task",
+            parentId: "project",
+            content: "Task",
+            order: "a0",
+            isComplete: false,
+          },
+        ]}
+        onDrillDown={onDrillDown}
+        onEditContent={onEditContent}
+        onToggleComplete={onToggleComplete}
+      />,
+    );
+
+    expect(screen.getByRole("textbox", { name: "Edit note Task" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Open Project" }));
+    await user.click(screen.getByRole("button", { name: "Mark Project complete" }));
+
+    expect(onDrillDown).toHaveBeenCalledWith("project");
+    expect(onToggleComplete).toHaveBeenCalledWith("project", true);
+  });
+
+  it("collapses a node's inline children", async () => {
+    const user = userEvent.setup();
+    render(
+      <OutlineView
+        parentId={null}
+        nodes={[
+          {
+            id: "project",
+            parentId: null,
+            content: "Project",
+            order: "a0",
+            isComplete: false,
+          },
+          {
+            id: "task",
+            parentId: "project",
+            content: "Task",
+            order: "a0",
+            isComplete: false,
+          },
+        ]}
+        onDrillDown={vi.fn()}
+        onEditContent={vi.fn()}
+        onToggleComplete={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Collapse Project" }));
+    expect(screen.queryByRole("textbox", { name: "Edit note Task" })).toBeNull();
+  });
+
+  it("commits an edited note on Enter", async () => {
+    const user = userEvent.setup();
+    const onEditContent = vi.fn();
+
+    render(
+      <OutlineView
+        parentId={null}
+        nodes={[
+          {
+            id: "project",
+            parentId: null,
+            content: "Project",
+            order: "a0",
+            isComplete: false,
+          },
+        ]}
+        onDrillDown={vi.fn()}
+        onEditContent={onEditContent}
+        onToggleComplete={vi.fn()}
+      />,
+    );
+
+    const note = screen.getByRole("textbox", { name: "Edit note Project" });
+    await user.clear(note);
+    await user.type(note, "Product Diagram");
+    await user.keyboard("{Enter}");
+
+    expect(onEditContent).toHaveBeenCalledWith("project", "Product Diagram");
+  });
+
+  it("creates a sibling row on Enter and nests it on Tab", async () => {
+    const user = userEvent.setup();
+    const onCreateNode = vi.fn(() => "new-row");
+    const onIndent = vi.fn();
+
+    const { rerender } = render(
+      <OutlineView
+        parentId={null}
+        nodes={[
+          { id: "a", parentId: null, content: "Alpha", order: "a0", isComplete: false },
+        ]}
+        onDrillDown={vi.fn()}
+        onEditContent={vi.fn()}
+        onToggleComplete={vi.fn()}
+        onCreateNode={onCreateNode}
+        onIndent={onIndent}
+      />,
+    );
+
+    await user.click(screen.getByRole("textbox", { name: "Edit note Alpha" }));
+    await user.keyboard("{End}{Enter}");
+    expect(onCreateNode).toHaveBeenCalledWith(null, 1, "");
+
+    rerender(
+      <OutlineView
+        parentId={null}
+        nodes={[
+          { id: "a", parentId: null, content: "Alpha", order: "a0", isComplete: false },
+          { id: "new-row", parentId: null, content: "", order: "a1", isComplete: false },
+        ]}
+        onDrillDown={vi.fn()}
+        onEditContent={vi.fn()}
+        onToggleComplete={vi.fn()}
+        onCreateNode={onCreateNode}
+        onIndent={onIndent}
+      />,
+    );
+
+    const newRow = screen.getByRole("textbox", { name: "Edit note Untitled" });
+    expect(document.activeElement).toBe(newRow);
+    await user.keyboard("{Tab}");
+    expect(onIndent).toHaveBeenCalledWith("new-row");
+  });
+
+  it("outdents with Shift+Tab but not past the current view", async () => {
+    const user = userEvent.setup();
+    const onOutdent = vi.fn();
+    render(
+      <OutlineView
+        parentId={null}
+        nodes={[
+          { id: "a", parentId: null, content: "Alpha", order: "a0", isComplete: false },
+          { id: "b", parentId: "a", content: "Beta", order: "a0", isComplete: false },
+        ]}
+        onDrillDown={vi.fn()}
+        onEditContent={vi.fn()}
+        onToggleComplete={vi.fn()}
+        onOutdent={onOutdent}
+      />,
+    );
+
+    await user.click(screen.getByRole("textbox", { name: "Edit note Alpha" }));
+    await user.keyboard("{Shift>}{Tab}{/Shift}");
+    expect(onOutdent).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("textbox", { name: "Edit note Beta" }));
+    await user.keyboard("{Shift>}{Tab}{/Shift}");
+    expect(onOutdent).toHaveBeenCalledWith("b");
+  });
+
+  it("deletes an empty leaf row on Backspace", async () => {
+    const user = userEvent.setup();
+    const onDelete = vi.fn();
+    render(
+      <OutlineView
+        parentId={null}
+        nodes={[
+          { id: "a", parentId: null, content: "Alpha", order: "a0", isComplete: false },
+          { id: "b", parentId: null, content: "", order: "a1", isComplete: false },
+        ]}
+        onDrillDown={vi.fn()}
+        onEditContent={vi.fn()}
+        onToggleComplete={vi.fn()}
+        onDelete={onDelete}
+      />,
+    );
+
+    await user.click(screen.getByRole("textbox", { name: "Edit note Untitled" }));
+    await user.keyboard("{Backspace}");
+    expect(onDelete).toHaveBeenCalledWith("b");
+  });
+
+  it("deletes an empty row that has children and focuses the row above", async () => {
+    const user = userEvent.setup();
+    const onDelete = vi.fn();
+    render(
+      <OutlineView
+        parentId={null}
+        nodes={[
+          { id: "a", parentId: null, content: "Alpha", order: "a0", isComplete: false },
+          { id: "b", parentId: null, content: "", order: "a1", isComplete: false },
+          { id: "c", parentId: "b", content: "Child", order: "a0", isComplete: false },
+        ]}
+        onDrillDown={vi.fn()}
+        onEditContent={vi.fn()}
+        onToggleComplete={vi.fn()}
+        onDelete={onDelete}
+      />,
+    );
+
+    await user.click(screen.getByRole("textbox", { name: "Edit note Untitled" }));
+    await user.keyboard("{Backspace}");
+    expect(onDelete).toHaveBeenCalledWith("b");
+    const above = screen.getByRole("textbox", { name: "Edit note Alpha" });
+    expect(document.activeElement).toBe(above);
+    expect((above as HTMLInputElement).selectionStart).toBe(5);
+  });
+
+  it("merges a row into the one above on Backspace at the start", async () => {
+    const user = userEvent.setup();
+    const onDelete = vi.fn();
+    const onEditContent = vi.fn();
+    render(
+      <OutlineView
+        parentId={null}
+        nodes={[
+          { id: "a", parentId: null, content: "Alpha", order: "a0", isComplete: false },
+          { id: "b", parentId: null, content: "Beta", order: "a1", isComplete: false },
+        ]}
+        onDrillDown={vi.fn()}
+        onEditContent={onEditContent}
+        onToggleComplete={vi.fn()}
+        onDelete={onDelete}
+      />,
+    );
+
+    await user.click(screen.getByRole("textbox", { name: "Edit note Beta" }));
+    await user.keyboard("{Home}{Backspace}");
+    expect(onEditContent).toHaveBeenCalledWith("a", "AlphaBeta");
+    expect(onDelete).toHaveBeenCalledWith("b");
+  });
+});

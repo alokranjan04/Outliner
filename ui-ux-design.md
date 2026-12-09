@@ -47,6 +47,13 @@ The plan explicitly names a shared outline, breadcrumbs, and sidebar UI, and fea
 - Undo/redo is available for core editing commands. Define its scope across local and remote edits in feature 002/006.
 - When a structural move is repaired after a concurrent cycle, preserve all content and explain the resulting location rather than silently discarding data.
 
+### Notes and drilldown navigation
+
+- Treat each outline node as an editable note. Show child notes as an indented tree with a clear collapse/expand control.
+- Keep text editing separate from navigation: edit note text inline; use an explicit open control or the sidebar tree to drill into a node.
+- Show the current node path in breadcrumbs. Back/forward moves through recently opened locations, Home returns to the Space root, and selecting a Space restores its last location.
+- Add notes as children of the current location. Keep the new-note entry at the end of the visible outline.
+
 ### Keyboard and assistive technology
 
 - All outline operations must be reachable by keyboard, including creating/editing nodes, moving/indenting, completing, navigating the sidebar, and undo/redo.
