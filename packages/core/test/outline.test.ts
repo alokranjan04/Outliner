@@ -241,4 +241,31 @@ describe("OutlineDocument", () => {
     // Generous bound: scanning every node per call would take many seconds.
     expect(elapsed).toBeLessThan(3000);
   });
+
+  it("keeps at least the last 10 steps and drops the oldest past its limit", () => {
+    const outline = new OutlineDocument("space-1");
+    outline.createNode("n", "v0");
+    for (let i = 1; i <= 120; i++) {
+      outline.editContent("n", `v${i}`);
+    }
+    for (let i = 119; i >= 20; i--) {
+      expect(outline.undo()).toBeTruthy();
+      expect(outline.getNode("n")?.content).toBe(`v${i}`);
+    }
+    // 100 steps kept by default; the oldest edits (and the create) are gone.
+    expect(outline.canUndo()).toBe(false);
+    expect(outline.getNode("n")?.content).toBe("v20");
+
+    const small = new OutlineDocument("space-1", { historyLimit: 10 });
+    small.createNode("n", "v0");
+    for (let i = 1; i <= 15; i++) {
+      small.editContent("n", `v${i}`);
+    }
+    let undone = 0;
+    while (small.undo()) {
+      undone++;
+    }
+    expect(undone).toBe(10);
+    expect(small.getNode("n")?.content).toBe("v5");
+  });
 });

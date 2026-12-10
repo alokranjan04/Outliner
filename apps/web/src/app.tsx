@@ -213,16 +213,33 @@ export function App({ workspace }: AppProps) {
         return;
       }
       if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
-        const nodeId = target.dataset.nodeId;
+        // A row, or the title while viewing an item, edits an outline node.
+        const nodeId =
+          target.dataset.nodeId ??
+          (target === titleRef.current ? currentNode?.id : undefined);
         if (nodeId !== undefined) {
-          if (target.value !== outline?.getNode(nodeId)?.content) {
+          const saved = outline?.getNode(nodeId)?.content;
+          if (saved !== undefined && target.value !== saved) {
+            if (wantsRedo) {
+              // Fresh typing has nothing to redo; leave it to the browser.
+              return;
+            }
+            // Record the unsaved typing as a step, then undo it, so the
+            // typing is one undo step and Ctrl/⌘+Shift+Z can bring it back.
+            event.preventDefault();
+            editContent(nodeId, target.value);
+            undo();
+            // Same text as before, so React keeps this input: reset it.
+            target.value = saved;
             return;
           }
         } else if (target === titleRef.current) {
+          // Renaming the Space isn't in the outline's history.
           if (target.value !== title) {
             return;
           }
-        } else {
+        } else if (target.value !== "") {
+          // Other text boxes with text keep the browser's own undo.
           return;
         }
       }

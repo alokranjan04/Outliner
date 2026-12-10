@@ -312,6 +312,35 @@ describe("OutlineView", () => {
     ]);
   });
 
+  it("saves typing as its own undo step before Enter adds a row", async () => {
+    const user = userEvent.setup();
+    const calls: string[] = [];
+    render(
+      <OutlineView
+        parentId={null}
+        nodes={[{ id: "a", parentId: null, content: "", order: "a0", isComplete: false }]}
+        onDrillDown={vi.fn()}
+        onEditContent={(id, content) => calls.push(`edit ${id} ${content}`)}
+        onToggleComplete={vi.fn()}
+        onCreateNode={(parentId, index, content) => {
+          calls.push(`create ${parentId} ${index} ${content}`);
+          return "b";
+        }}
+        runAsOneStep={(work) => {
+          calls.push("begin");
+          work();
+          calls.push("end");
+        }}
+      />,
+    );
+
+    await user.click(screen.getByRole("textbox", { name: "Edit note Untitled" }));
+    await user.keyboard("Gamma{Enter}");
+
+    // The edit is outside the step, so undo removes the row first, then the word.
+    expect(calls).toEqual(["edit a Gamma", "begin", "create null 1 ", "end"]);
+  });
+
   it("filters to matches plus their ancestors, expanded and marked", () => {
     const node = (id: string, parentId: string | null, order: string) => ({
       id,

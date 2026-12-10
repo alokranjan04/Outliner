@@ -1,4 +1,5 @@
 export {
+  DEFAULT_HISTORY_LIMIT,
   OutlineDocument,
   OutlineOperationError,
   generateOrderKeys,
@@ -6,6 +7,7 @@ export {
 export type {
   OutlineChange,
   OutlineChangeListener,
+  OutlineDocumentOptions,
   OutlineNode,
 } from "./outline.js";
 export { SpaceCatalog, SpaceNavigationError } from "./spaces.js";

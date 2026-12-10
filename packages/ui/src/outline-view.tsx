@@ -369,20 +369,22 @@ export function OutlineView({
         input.blur();
         return;
       }
+      // Undo history: the typing is one step, the new row another.
+      commit(node, value);
       if (caret === 0 && value !== "") {
         // Cursor at the start: open an empty row above, keep editing here.
-        step(() => {
-          commit(node, value);
-          onCreateNode(node.parentId, siblingIndex, "");
-        });
+        onCreateNode(node.parentId, siblingIndex, "");
         focusRow(node.id, 0);
         return;
       }
       const before = value.slice(0, caret);
       const after = value.slice(caret);
       let newId: string | undefined;
+      // Splitting a row is a single step: undo rejoins it.
       step(() => {
-        commit(node, before);
+        if (after !== "") {
+          onEditContent(node.id, before);
+        }
         newId = isExpanded(node.id)
           ? onCreateNode(node.id, 0, after)
           : onCreateNode(node.parentId, siblingIndex + 1, after);
@@ -394,20 +396,16 @@ export function OutlineView({
         if (!onOutdent || node.parentId === parentId) {
           return;
         }
-        step(() => {
-          commit(node, value);
-          onOutdent(node.id);
-        });
+        commit(node, value);
+        onOutdent(node.id);
       } else {
         const previousSibling = siblings[siblingIndex - 1];
         if (!onIndent || !previousSibling) {
           return;
         }
         setCollapsed(previousSibling.id, false);
-        step(() => {
-          commit(node, value);
-          onIndent(node.id);
-        });
+        commit(node, value);
+        onIndent(node.id);
       }
       focusRow(node.id, caret);
     } else if (
@@ -428,6 +426,7 @@ export function OutlineView({
           return;
         }
         event.preventDefault();
+        commit(node, value);
         step(() => {
           onEditContent(previousId, previousValue + value);
           onDelete(node.id);
