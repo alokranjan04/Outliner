@@ -16,7 +16,7 @@ function productionCsp(): string {
   return match[1];
 }
 
-export default defineConfig({
+export default defineConfig(({ isPreview }) => ({
   plugins: [react()],
   // sqlite-wasm loads its .wasm file relative to itself; pre-bundling breaks that.
   optimizeDeps: {
@@ -25,9 +25,10 @@ export default defineConfig({
     // the dev server from reloading the page when it first sees them.
     include: ["pdfjs-dist", "mammoth/mammoth.browser.js", "marked", "dompurify"],
   },
-  preview: {
-    headers: { "Content-Security-Policy": productionCsp() },
-  },
+  // Read only for `vite preview`: the Docker build has no deploy/ folder.
+  ...(isPreview
+    ? { preview: { headers: { "Content-Security-Policy": productionCsp() } } }
+    : {}),
   build: {
     // The lazy document-preview chunk (pdf.js, mammoth) is large by nature.
     chunkSizeWarningLimit: 1000,
@@ -35,4 +36,4 @@ export default defineConfig({
   worker: {
     format: "es",
   },
-});
+}));
