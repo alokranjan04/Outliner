@@ -11,6 +11,7 @@ import {
   useState,
   type KeyboardEvent,
   type PointerEvent,
+  type ReactNode,
 } from "react";
 
 export interface OutlineViewNode {
@@ -19,6 +20,19 @@ export interface OutlineViewNode {
   readonly content: string;
   readonly order: string;
   readonly isComplete: boolean;
+  /** Set on rows that stand for a file. */
+  readonly attachmentId?: string;
+}
+
+/**
+ * Shows only part of the outline, e.g. search results. Rows in `includeIds`
+ * are shown with their ancestors (for context) and everything is expanded.
+ */
+export interface OutlineFilter {
+  /** Rows to show (matches plus any the user is working on). */
+  readonly includeIds: ReadonlySet<string>;
+  /** Rows to highlight as matches. */
+  readonly matchIds: ReadonlySet<string>;
 }
 
 export interface OutlineFocusRequest {
@@ -93,6 +107,10 @@ export interface OutlineViewProps {
   readonly runAsOneStep?: (work: () => void) => void;
   /** Ask the view to focus a row (e.g. after the parent created it). */
   readonly focusRequest?: OutlineFocusRequest | null;
+  /** When set, show only these rows and their ancestors. */
+  readonly filter?: OutlineFilter | null;
+  /** Extra controls after a row's text, e.g. an attached file's chip. */
+  readonly renderRowAccessory?: (node: OutlineViewNode) => ReactNode;
 }
 
 export function OutlineView({
@@ -109,6 +127,8 @@ export function OutlineView({
   onMoveNode,
   runAsOneStep,
   focusRequest,
+  filter = null,
+  renderRowAccessory,
 }: OutlineViewProps) {
   const [collapsedNodeIds, setCollapsedNodeIds] = useState<ReadonlySet<string>>(
     new Set(),
@@ -165,10 +185,39 @@ export function OutlineView({
     [index],
   );
 
+  // With a filter: the included rows plus every ancestor, for context.
+  const filterVisible = useMemo(() => {
+    if (!filter) {
+      return null;
+    }
+    const visible = new Set<string>();
+    for (const id of filter.includeIds) {
+      let current = index.byId.get(id);
+      while (current && !visible.has(current.id)) {
+        visible.add(current.id);
+        current =
+          current.parentId === null ? undefined : index.byId.get(current.parentId);
+      }
+    }
+    return visible;
+  }, [filter, index]);
+
+  const visibleChildrenOf = useCallback(
+    (currentParentId: string | null): readonly OutlineViewNode[] => {
+      const children = childrenOf(currentParentId);
+      return filterVisible
+        ? children.filter((child) => filterVisible.has(child.id))
+        : children;
+    },
+    [childrenOf, filterVisible],
+  );
+
   const isExpanded = useCallback(
     (nodeId: string): boolean =>
-      hasChildren(nodeId) && !collapsedNodeIds.has(nodeId),
-    [hasChildren, collapsedNodeIds],
+      filterVisible
+        ? visibleChildrenOf(nodeId).length > 0
+        : hasChildren(nodeId) && !collapsedNodeIds.has(nodeId),
+    [filterVisible, visibleChildrenOf, hasChildren, collapsedNodeIds],
   );
 
   // Rows on screen, top to bottom. Iterative so deep outlines can't overflow
@@ -177,7 +226,7 @@ export function OutlineView({
     const result: VisibleRow[] = [];
     const stack: VisibleRow[] = [];
     const pushChildren = (id: string | null, depth: number) => {
-      const children = childrenOf(id);
+      const children = visibleChildrenOf(id);
       for (let i = children.length - 1; i >= 0; i--) {
         stack.push({ node: children[i]!, depth });
       }
@@ -191,7 +240,7 @@ export function OutlineView({
       }
     }
     return result;
-  }, [childrenOf, isExpanded, parentId]);
+  }, [visibleChildrenOf, isExpanded, parentId]);
 
   const rowIndexById = useMemo(() => {
     const map = new Map<string, number>();
@@ -326,20 +375,22 @@ export function OutlineView({
         input.blur();
         return;
       }
+      // Undo history: the typing is one step, the new row another.
+      commit(node, value);
       if (caret === 0 && value !== "") {
         // Cursor at the start: open an empty row above, keep editing here.
-        step(() => {
-          commit(node, value);
-          onCreateNode(node.parentId, siblingIndex, "");
-        });
+        onCreateNode(node.parentId, siblingIndex, "");
         focusRow(node.id, 0);
         return;
       }
       const before = value.slice(0, caret);
       const after = value.slice(caret);
       let newId: string | undefined;
+      // Splitting a row is a single step: undo rejoins it.
       step(() => {
-        commit(node, before);
+        if (after !== "") {
+          onEditContent(node.id, before);
+        }
         newId = isExpanded(node.id)
           ? onCreateNode(node.id, 0, after)
           : onCreateNode(node.parentId, siblingIndex + 1, after);
@@ -351,20 +402,16 @@ export function OutlineView({
         if (!onOutdent || node.parentId === parentId) {
           return;
         }
-        step(() => {
-          commit(node, value);
-          onOutdent(node.id);
-        });
+        commit(node, value);
+        onOutdent(node.id);
       } else {
         const previousSibling = siblings[siblingIndex - 1];
         if (!onIndent || !previousSibling) {
           return;
         }
         setCollapsed(previousSibling.id, false);
-        step(() => {
-          commit(node, value);
-          onIndent(node.id);
-        });
+        commit(node, value);
+        onIndent(node.id);
       }
       focusRow(node.id, caret);
     } else if (
@@ -381,10 +428,16 @@ export function OutlineView({
             "");
       if (value !== "") {
         // Cursor at the start of a row with text: merge it into the row above.
-        if (previousId === undefined) {
+        // A file row's text is the file's label, so it never merges.
+        if (
+          previousId === undefined ||
+          node.attachmentId !== undefined ||
+          index.byId.get(previousId)?.attachmentId !== undefined
+        ) {
           return;
         }
         event.preventDefault();
+        commit(node, value);
         step(() => {
           onEditContent(previousId, previousValue + value);
           onDelete(node.id);
@@ -573,9 +626,13 @@ export function OutlineView({
         data-row-id={node.id}
         data-dragging={draggingId === node.id ? "true" : undefined}
         data-drop={dropTarget?.rowId === node.id ? dropTarget.zone : undefined}
+        data-match={filter?.matchIds.has(node.id) ? "true" : undefined}
+        data-context={
+          filter && !filter.includeIds.has(node.id) ? "true" : undefined
+        }
         style={{ marginLeft: depth * INDENT_PX }}
       >
-        {nodeHasChildren ? (
+        {nodeHasChildren && !filter ? (
           <button
             type="button"
             className="outline-expander"
@@ -639,6 +696,7 @@ export function OutlineView({
           }}
           onKeyDown={(event) => handleKeyDown(event, node)}
         />
+        {renderRowAccessory?.(node)}
         <button
           type="button"
           className="outline-drill"

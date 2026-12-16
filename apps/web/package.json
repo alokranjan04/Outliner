@@ -4,17 +4,23 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "corepack pnpm --filter @outliner/core build && corepack pnpm --filter @outliner/ui build && corepack pnpm --filter @outliner/storage build && vite --host 127.0.0.1",
-    "build": "corepack pnpm --filter @outliner/core build && corepack pnpm --filter @outliner/ui build && corepack pnpm --filter @outliner/storage build && tsc --noEmit && vite build",
-    "typecheck": "corepack pnpm --filter @outliner/core build && corepack pnpm --filter @outliner/ui build && corepack pnpm --filter @outliner/storage build && tsc --noEmit"
+    "dev": "corepack pnpm --filter @outliner/core build && corepack pnpm --filter @outliner/ui build && corepack pnpm --filter @outliner/files build && corepack pnpm --filter @outliner/storage build && corepack pnpm --filter @outliner/search build && vite --host 127.0.0.1",
+    "build": "corepack pnpm --filter @outliner/core build && corepack pnpm --filter @outliner/ui build && corepack pnpm --filter @outliner/files build && corepack pnpm --filter @outliner/storage build && corepack pnpm --filter @outliner/search build && tsc --noEmit && vite build",
+    "typecheck": "corepack pnpm --filter @outliner/core build && corepack pnpm --filter @outliner/ui build && corepack pnpm --filter @outliner/files build && corepack pnpm --filter @outliner/storage build && corepack pnpm --filter @outliner/search build && tsc --noEmit"
   },
   "dependencies": {
     "@outliner/core": "workspace:*",
+    "@outliner/files": "workspace:*",
+    "@outliner/search": "workspace:*",
+    "@outliner/storage": "workspace:*",
     "@outliner/ui": "workspace:*",
     "@sqlite.org/sqlite-wasm": "3.54.1-build1",
+    "dompurify": "3.5.1",
+    "mammoth": "1.13.1",
+    "marked": "18.4.1",
+    "pdfjs-dist": "6.5.438",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "@outliner/storage": "workspace:*"
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@types/react": "^19.3.3",

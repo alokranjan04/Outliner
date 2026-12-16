@@ -311,4 +311,115 @@ describe("OutlineView", () => {
       "end",
     ]);
   });
+
+  it("saves typing as its own undo step before Enter adds a row", async () => {
+    const user = userEvent.setup();
+    const calls: string[] = [];
+    render(
+      <OutlineView
+        parentId={null}
+        nodes={[{ id: "a", parentId: null, content: "", order: "a0", isComplete: false }]}
+        onDrillDown={vi.fn()}
+        onEditContent={(id, content) => calls.push(`edit ${id} ${content}`)}
+        onToggleComplete={vi.fn()}
+        onCreateNode={(parentId, index, content) => {
+          calls.push(`create ${parentId} ${index} ${content}`);
+          return "b";
+        }}
+        runAsOneStep={(work) => {
+          calls.push("begin");
+          work();
+          calls.push("end");
+        }}
+      />,
+    );
+
+    await user.click(screen.getByRole("textbox", { name: "Edit note Untitled" }));
+    await user.keyboard("Gamma{Enter}");
+
+    // The edit is outside the step, so undo removes the row first, then the word.
+    expect(calls).toEqual(["edit a Gamma", "begin", "create null 1 ", "end"]);
+  });
+
+  it("filters to matches plus their ancestors, expanded and marked", () => {
+    const node = (id: string, parentId: string | null, order: string) => ({
+      id,
+      parentId,
+      content: id,
+      order,
+      isComplete: false,
+    });
+    render(
+      <OutlineView
+        parentId={null}
+        nodes={[
+          node("Projects", null, "a0"),
+          node("Website", "Projects", "a0"),
+          node("Launch", "Website", "a0"),
+          node("Other", "Website", "a1"),
+          node("Errands", null, "a1"),
+        ]}
+        filter={{ includeIds: new Set(["Launch"]), matchIds: new Set(["Launch"]) }}
+        onDrillDown={vi.fn()}
+        onEditContent={vi.fn()}
+        onToggleComplete={vi.fn()}
+      />,
+    );
+
+    const items = screen.getAllByRole("listitem");
+    expect(items.map((item) => item.querySelector("input")?.value)).toEqual([
+      "Projects",
+      "Website",
+      "Launch",
+    ]);
+    const row = (name: string) =>
+      screen.getByRole("textbox", { name: `Edit note ${name}` }).closest(".outline-row")!;
+    expect(row("Launch").getAttribute("data-match")).toBe("true");
+    expect(row("Website").getAttribute("data-context")).toBe("true");
+    expect(screen.queryByRole("button", { name: /Collapse/ })).toBeNull();
+  });
+
+  it("shows a file row's accessory and never merges file rows", async () => {
+    const user = userEvent.setup();
+    const onDelete = vi.fn();
+    const onEditContent = vi.fn();
+    render(
+      <OutlineView
+        parentId={null}
+        nodes={[
+          { id: "note", parentId: null, content: "Note", order: "a0", isComplete: false },
+          {
+            id: "file",
+            parentId: null,
+            content: "report.pdf",
+            order: "a1",
+            isComplete: false,
+            attachmentId: "att",
+          },
+          { id: "after", parentId: null, content: "After", order: "a2", isComplete: false },
+        ]}
+        renderRowAccessory={(node) =>
+          node.attachmentId ? <button type="button">Preview {node.content}</button> : null
+        }
+        onDrillDown={vi.fn()}
+        onEditContent={onEditContent}
+        onToggleComplete={vi.fn()}
+        onDelete={onDelete}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Preview report.pdf" })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /^Preview/ })).toHaveLength(1);
+
+    // Backspace at the start of the file row, and of the row below it.
+    for (const name of ["report.pdf", "After"]) {
+      const input = screen.getByRole("textbox", { name: `Edit note ${name}` });
+      await user.click(input);
+      (input as HTMLInputElement).setSelectionRange(0, 0);
+      await user.keyboard("{Backspace}");
+    }
+    expect(onDelete).not.toHaveBeenCalled();
+    expect(onEditContent).not.toHaveBeenCalledWith("note", expect.anything());
+    expect(onEditContent).not.toHaveBeenCalledWith("file", "report.pdfAfter");
+  });
 });

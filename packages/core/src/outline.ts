@@ -7,6 +7,11 @@ export interface OutlineNode {
   readonly content: string;
   readonly order: string;
   readonly isComplete: boolean;
+  /**
+   * The file this row stands for, if any (specs/005-files-and-folders.md).
+   * The row's text is its label; the bytes live in the attachment store.
+   */
+  readonly attachmentId?: string;
 }
 
 interface HistoryEntry {
@@ -31,6 +36,14 @@ export class OutlineOperationError extends Error {
   override readonly name = "OutlineOperationError";
 }
 
+/** Undo steps kept per outline unless the constructor says otherwise. */
+export const DEFAULT_HISTORY_LIMIT = 100;
+
+export interface OutlineDocumentOptions {
+  /** How many undo steps to keep; older ones are dropped. */
+  readonly historyLimit?: number;
+}
+
 export class OutlineDocument {
   private readonly nodes = new Map<string, OutlineNode>();
   /** Parent id (null = top level) to child ids, so lookups avoid full scans. */
@@ -39,11 +52,16 @@ export class OutlineDocument {
   private readonly redoStack: HistoryStep[] = [];
   private openStep: HistoryEntry[] | null = null;
   private readonly listeners = new Set<OutlineChangeListener>();
+  private readonly historyLimit: number;
 
-  constructor(readonly spaceId: string) {
+  constructor(
+    readonly spaceId: string,
+    options: OutlineDocumentOptions = {},
+  ) {
     if (spaceId.trim() === "") {
       throw new OutlineOperationError("Space ID must not be empty.");
     }
+    this.historyLimit = Math.max(1, options.historyLimit ?? DEFAULT_HISTORY_LIMIT);
   }
 
   /** Listen for every node write, including undo and redo. */
@@ -122,8 +140,7 @@ export class OutlineDocument {
     } finally {
       this.openStep = null;
       if (step.length > 0) {
-        this.undoStack.push(step);
-        this.redoStack.length = 0;
+        this.pushUndoStep(step);
       }
     }
   }
@@ -141,6 +158,7 @@ export class OutlineDocument {
     content: string,
     parentId: string | null = null,
     index?: number,
+    attachmentId?: string,
   ): OutlineNode {
     if (id.trim() === "") {
       throw new OutlineOperationError("Node ID must not be empty.");
@@ -160,6 +178,7 @@ export class OutlineDocument {
       content,
       order: this.keyAt(siblings, insertionIndex),
       isComplete: false,
+      ...(attachmentId === undefined ? {} : { attachmentId }),
     };
 
     this.put(node);
@@ -402,10 +421,18 @@ export class OutlineDocument {
     if (this.openStep) {
       this.openStep.push(entry);
     } else {
-      this.undoStack.push([entry]);
-      this.redoStack.length = 0;
+      this.pushUndoStep([entry]);
     }
     this.emit(nodeId);
+  }
+
+  /** A new change: record it, forget anything undone, respect the limit. */
+  private pushUndoStep(step: HistoryStep): void {
+    this.undoStack.push(step);
+    if (this.undoStack.length > this.historyLimit) {
+      this.undoStack.splice(0, this.undoStack.length - this.historyLimit);
+    }
+    this.redoStack.length = 0;
   }
 
   private emit(nodeId: string): void {

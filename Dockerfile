@@ -12,6 +12,8 @@ COPY apps/web/package.json apps/web/
 COPY packages/core/package.json packages/core/
 COPY packages/ui/package.json packages/ui/
 COPY packages/storage/package.json packages/storage/
+COPY packages/search/package.json packages/search/
+COPY packages/files/package.json packages/files/
 RUN corepack pnpm install --frozen-lockfile
 
 COPY apps ./apps

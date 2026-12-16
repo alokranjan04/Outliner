@@ -16,6 +16,17 @@ export interface SqlDriver {
   transaction<T>(work: () => T): T;
 }
 
+/**
+ * Called by {@link SqliteStore} inside its write transaction, so derived
+ * data (such as tags) is saved atomically with the node it comes from.
+ */
+export interface StoreHooks {
+  afterPutNode?(node: OutlineNode): void;
+  afterDeleteNode?(spaceId: string, nodeId: string): void;
+  /** After migrations ran, with the schema versions before and after. */
+  afterMigrate?(fromVersion: number, toVersion: number): void;
+}
+
 export type StorageOp =
   | { readonly type: "putSpace"; readonly space: SpaceSummary }
   | { readonly type: "putNode"; readonly node: OutlineNode }
@@ -25,9 +36,55 @@ export type StorageOp =
       readonly nodeId: string;
     };
 
+/** What happened when text was extracted from a file for search. */
+export type AttachmentTextStatus =
+  | "indexed"
+  | "truncated"
+  | "unsupported"
+  | "failed";
+
+/** Metadata for a file attached to a row; the bytes are in a BlobStore. */
+export interface AttachmentInfo {
+  readonly id: string;
+  readonly spaceId: string;
+  /** Lowercase hex SHA-256 of the bytes; also their blob store key. */
+  readonly sha256: string;
+  readonly byteSize: number;
+  readonly mimeType: string;
+  /** The file's name when it was added. */
+  readonly name: string;
+  readonly textStatus: AttachmentTextStatus;
+  readonly createdAt: number;
+}
+
+export interface NewAttachment {
+  /** Used only if the Space has no file with the same bytes yet. */
+  readonly id: string;
+  readonly spaceId: string;
+  readonly sha256: string;
+  readonly byteSize: number;
+  readonly mimeType: string;
+  readonly name: string;
+  readonly textStatus: AttachmentTextStatus;
+  readonly text: string | null;
+}
+
+/**
+ * Content-addressed storage for file bytes, kept outside SQLite
+ * (database-design.md). Keys are SHA-256 hashes, so identical bytes are
+ * stored once.
+ */
+export interface BlobStore {
+  has(sha256: string): Promise<boolean>;
+  write(sha256: string, bytes: Uint8Array): Promise<void>;
+  /** The bytes, or undefined when they are missing. */
+  read(sha256: string): Promise<Uint8Array | undefined>;
+}
+
 export interface StoredSpace {
   readonly space: SpaceSummary;
   readonly nodes: readonly OutlineNode[];
+  readonly attachments: readonly AttachmentInfo[];
 }
 
 /** Whether data written now will still be there after a reload. */

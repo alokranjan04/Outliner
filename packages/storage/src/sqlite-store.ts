@@ -1,6 +1,34 @@
 import type { OutlineNode } from "@outliner/core";
 import { MIGRATIONS } from "./schema.js";
-import type { SqlDriver, StorageOp, StoredSpace } from "./types.js";
+import type {
+  AttachmentInfo,
+  AttachmentTextStatus,
+  NewAttachment,
+  SqlDriver,
+  SqlValue,
+  StorageOp,
+  StoreHooks,
+  StoredSpace,
+} from "./types.js";
+
+/** Upper bound on extracted file text kept for search, in characters. */
+export const MAX_ATTACHMENT_TEXT = 1_000_000;
+
+const ATTACHMENT_COLUMNS = `id, space_id, sha256, byte_size, mime_type,
+  original_name, text_status, created_at`;
+
+function toAttachment(row: Record<string, SqlValue>): AttachmentInfo {
+  return {
+    id: String(row["id"]),
+    spaceId: String(row["space_id"]),
+    sha256: String(row["sha256"]),
+    byteSize: Number(row["byte_size"]),
+    mimeType: String(row["mime_type"]),
+    name: String(row["original_name"]),
+    textStatus: String(row["text_status"]) as AttachmentTextStatus,
+    createdAt: Number(row["created_at"]),
+  };
+}
 
 export class StorageError extends Error {
   override readonly name = "StorageError";
@@ -11,6 +39,7 @@ export class SqliteStore {
   constructor(
     private readonly db: SqlDriver,
     private readonly now: () => number = Date.now,
+    private readonly hooks: StoreHooks = {},
   ) {}
 
   /** Enables foreign keys and brings the schema to the latest version. */
@@ -29,6 +58,7 @@ export class SqliteStore {
         `Database schema v${version} is newer than this app (v${MIGRATIONS.length}).`,
       );
     }
+    const from = version;
     while (version < MIGRATIONS.length) {
       const migration = MIGRATIONS[version]!;
       const next = version + 1;
@@ -37,6 +67,9 @@ export class SqliteStore {
         this.db.exec(`PRAGMA user_version = ${next}`);
       });
       version = next;
+    }
+    if (from !== version) {
+      this.db.transaction(() => this.hooks.afterMigrate?.(from, version));
     }
     return version;
   }
@@ -48,11 +81,24 @@ export class SqliteStore {
        ORDER BY created_at, id`,
     );
     const nodeRows = this.db.selectObjects(
-      `SELECT id, space_id, parent_id, content, order_key, is_complete
-       FROM nodes
-       WHERE deleted_at IS NULL
-       ORDER BY space_id, parent_id, order_key, id`,
+      `SELECT n.id, n.space_id, n.parent_id, n.content, n.order_key,
+              n.is_complete,
+              (SELECT na.attachment_id FROM node_attachments na
+               WHERE na.space_id = n.space_id AND na.node_id = n.id
+               ORDER BY na.created_at LIMIT 1) AS attachment_id
+       FROM nodes n
+       WHERE n.deleted_at IS NULL
+       ORDER BY n.space_id, n.parent_id, n.order_key, n.id`,
     );
+    const attachmentsBySpace = new Map<string, AttachmentInfo[]>();
+    for (const row of this.db.selectObjects(
+      `SELECT ${ATTACHMENT_COLUMNS} FROM attachments ORDER BY space_id, created_at, id`,
+    )) {
+      const attachment = toAttachment(row);
+      const list = attachmentsBySpace.get(attachment.spaceId) ?? [];
+      list.push(attachment);
+      attachmentsBySpace.set(attachment.spaceId, list);
+    }
 
     const nodesBySpace = new Map<string, OutlineNode[]>();
     for (const row of nodeRows) {
@@ -63,6 +109,9 @@ export class SqliteStore {
         content: String(row["content"]),
         order: String(row["order_key"]),
         isComplete: Number(row["is_complete"]) === 1,
+        ...(row["attachment_id"] === null
+          ? {}
+          : { attachmentId: String(row["attachment_id"]) }),
       };
       const list = nodesBySpace.get(node.spaceId) ?? [];
       list.push(node);
@@ -74,6 +123,7 @@ export class SqliteStore {
       return {
         space: { id, name: String(row["name"]) },
         nodes: nodesBySpace.get(id) ?? [],
+        attachments: attachmentsBySpace.get(id) ?? [],
       };
     });
   }
@@ -129,6 +179,8 @@ export class SqliteStore {
             at,
           ],
         );
+        this.linkAttachment(node.spaceId, node.id, node.attachmentId ?? null, at);
+        this.hooks.afterPutNode?.(node);
         return;
       }
       case "deleteNode":
@@ -137,7 +189,99 @@ export class SqliteStore {
            WHERE space_id = ? AND id = ? AND deleted_at IS NULL`,
           [at, at, op.spaceId, op.nodeId],
         );
+        this.hooks.afterDeleteNode?.(op.spaceId, op.nodeId);
         return;
+    }
+  }
+
+  /**
+   * Records a file's metadata and extracted text. If the Space already has a
+   * file with the same bytes, that one is returned instead (FILE-005-02).
+   */
+  putAttachment(input: NewAttachment): {
+    readonly attachment: AttachmentInfo;
+    readonly created: boolean;
+  } {
+    return this.db.transaction(() => {
+      const existing = this.findAttachment(input.spaceId, input.sha256);
+      if (existing) {
+        return { attachment: existing, created: false };
+      }
+      let text = input.text;
+      let status = input.textStatus;
+      if (text !== null && text.length > MAX_ATTACHMENT_TEXT) {
+        text = text.slice(0, MAX_ATTACHMENT_TEXT);
+        status = "truncated";
+      }
+      const at = this.now();
+      this.db.exec(
+        `INSERT INTO attachments (id, space_id, sha256, byte_size, mime_type,
+           original_name, storage_key, text_status, extracted_text, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          input.id,
+          input.spaceId,
+          input.sha256,
+          input.byteSize,
+          input.mimeType,
+          input.name,
+          input.sha256,
+          status,
+          text,
+          at,
+        ],
+      );
+      return {
+        attachment: {
+          id: input.id,
+          spaceId: input.spaceId,
+          sha256: input.sha256,
+          byteSize: input.byteSize,
+          mimeType: input.mimeType,
+          name: input.name,
+          textStatus: status,
+          createdAt: at,
+        },
+        created: true,
+      };
+    });
+  }
+
+  /** The Space's file with these bytes, if it has one. */
+  findAttachment(spaceId: string, sha256: string): AttachmentInfo | undefined {
+    const row = this.db.selectObjects(
+      `SELECT ${ATTACHMENT_COLUMNS} FROM attachments WHERE space_id = ? AND sha256 = ?`,
+      [spaceId, sha256],
+    )[0];
+    return row ? toAttachment(row) : undefined;
+  }
+
+  getAttachment(spaceId: string, id: string): AttachmentInfo | undefined {
+    const row = this.db.selectObjects(
+      `SELECT ${ATTACHMENT_COLUMNS} FROM attachments WHERE space_id = ? AND id = ?`,
+      [spaceId, id],
+    )[0];
+    return row ? toAttachment(row) : undefined;
+  }
+
+  /** Keeps `node_attachments` in step with the node's `attachmentId`. */
+  private linkAttachment(
+    spaceId: string,
+    nodeId: string,
+    attachmentId: string | null,
+    at: number,
+  ): void {
+    this.db.exec(
+      `DELETE FROM node_attachments
+       WHERE space_id = ? AND node_id = ? AND attachment_id IS NOT ?`,
+      [spaceId, nodeId, attachmentId],
+    );
+    if (attachmentId !== null) {
+      this.db.exec(
+        `INSERT INTO node_attachments (space_id, node_id, attachment_id, created_at)
+         VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+        [spaceId, nodeId, attachmentId, at],
+      );
     }
   }
 }

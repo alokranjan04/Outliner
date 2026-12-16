@@ -9,7 +9,7 @@ export async function openApp(page: Page, path = "/"): Promise<void> {
 }
 
 export async function expectSaved(page: Page, timeout = 15_000): Promise<void> {
-  await expect(page.getByRole("status")).toHaveText("Saved on this device", {
+  await expect(page.locator(".storage-note")).toHaveText("Saved on this device", {
     timeout,
   });
 }
@@ -94,3 +94,15 @@ export async function dragRow(
   });
   await page.mouse.up();
 }
+
+/**
+ * Waits until the visible outline matches. Use after anything asynchronous,
+ * such as a search, which filters the outline after a short pause.
+ */
+export async function expectOutline(
+  page: Page,
+  expected: readonly string[],
+): Promise<void> {
+  await expect.poll(() => outlineShape(page)).toEqual(expected);
+}
+

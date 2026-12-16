@@ -156,4 +156,34 @@ describe("Sidebar", () => {
       screen.getByRole("button", { name: "Deep" }).getAttribute("aria-current"),
     ).toBe("location");
   });
+
+  it("lists tags with counts and reports the chosen tag", async () => {
+    const user = userEvent.setup();
+    const onSelectTag = vi.fn();
+    render(
+      <Sidebar
+        spaces={[{ id: "work", name: "Work" }]}
+        activeSpaceId="work"
+        nodes={[]}
+        currentNodeId={null}
+        onSelectSpace={vi.fn()}
+        onCreateSpace={vi.fn()}
+        onNavigateToNode={vi.fn()}
+        tags={[
+          { label: "urgent", count: 2 },
+          { label: "finance", count: 1 },
+        ]}
+        activeTag="finance"
+        onSelectTag={onSelectTag}
+      />,
+    );
+
+    const tags = screen.getByRole("navigation", { name: "Tags" });
+    expect(tags.textContent).toContain("#urgent");
+    expect(
+      screen.getByRole("button", { name: "#finance, 1 item" }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    await user.click(screen.getByRole("button", { name: "#urgent, 2 items" }));
+    expect(onSelectTag).toHaveBeenCalledWith("urgent");
+  });
 });

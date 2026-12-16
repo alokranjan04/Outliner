@@ -1,12 +1,21 @@
 /// <reference lib="webworker" />
 import sqlite3InitModule from "@sqlite.org/sqlite-wasm";
+import { sha256Hex } from "@outliner/files";
+import { SearchIndex } from "@outliner/search";
 import {
+  MemoryBlobStore,
   SqliteStore,
   createSqliteWasmDriver,
+  type BlobStore,
   type SqliteWasmDatabase,
   type StorageMode,
 } from "@outliner/storage";
-import type { StorageRequest, StorageResponse } from "./protocol.js";
+import { OpfsBlobStore } from "./opfs-blob-store.js";
+import type {
+  StorageRequest,
+  StorageResponse,
+  StorageResult,
+} from "./protocol.js";
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
 const LOCK_NAME = "outliner-storage";
@@ -14,6 +23,8 @@ const DB_FILE = "/outliner.sqlite3";
 
 interface OpenStore {
   readonly store: SqliteStore;
+  readonly search: SearchIndex;
+  readonly blobs: BlobStore;
   readonly mode: StorageMode;
   readonly reason?: string;
 }
@@ -45,6 +56,7 @@ function claimStorageLock(): Promise<boolean> {
 async function openStore(): Promise<OpenStore> {
   const sqlite3 = await sqlite3InitModule();
   let db: SqliteWasmDatabase;
+  let blobs: BlobStore = new MemoryBlobStore();
   let mode: StorageMode = "persistent";
   let reason: string | undefined;
 
@@ -57,40 +69,101 @@ async function openStore(): Promise<OpenStore> {
     try {
       const pool = await sqlite3.installOpfsSAHPoolVfs({ name: "outliner" });
       db = new pool.OpfsSAHPoolDb(DB_FILE);
+      blobs = await OpfsBlobStore.open();
     } catch (error) {
       mode = "memory";
       reason = `This browser can't store data for Outliner (${
         error instanceof Error ? error.message : String(error)
       }), so changes won't be saved.`;
       db = new sqlite3.oo1.DB(":memory:");
+      blobs = new MemoryBlobStore();
     }
   }
 
-  const store = new SqliteStore(createSqliteWasmDriver(db));
+  const driver = createSqliteWasmDriver(db);
+  const search = new SearchIndex(driver);
+  const store = new SqliteStore(driver, Date.now, search.hooks);
   store.migrate();
-  return reason === undefined ? { store, mode } : { store, mode, reason };
+  return reason === undefined
+    ? { store, search, blobs, mode }
+    : { store, search, blobs, mode, reason };
 }
 
-scope.onmessage = async (event: MessageEvent<StorageRequest>) => {
-  const request = event.data;
-  let response: StorageResponse;
-  try {
-    opening ??= openStore();
-    const { store, mode, reason } = await opening;
-    if (request.type === "open") {
-      response = {
-        id: request.id,
-        ok: true,
+async function handle(
+  request: StorageRequest,
+  { store, search, blobs, mode, reason }: OpenStore,
+): Promise<{ result?: StorageResult; transfer?: Transferable[] }> {
+  switch (request.type) {
+    case "open":
+      return {
         result: {
           mode,
           ...(reason === undefined ? {} : { reason }),
           spaces: store.load(),
         },
       };
-    } else {
+    case "apply":
       store.apply(request.ops);
-      response = { id: request.id, ok: true };
+      return {};
+    case "search":
+      return { result: search.search(request.spaceId, request.query) };
+    case "listTags":
+      return { result: search.listTags(request.spaceId) };
+    case "rebuildSearch":
+      search.rebuild();
+      return {};
+    case "findFile": {
+      const found = store.findAttachment(request.spaceId, request.sha256);
+      // Only reuse a record whose bytes are actually on this device.
+      return {
+        result: found && (await blobs.has(found.sha256)) ? found : null,
+      };
     }
+    case "putFile": {
+      const bytes = new Uint8Array(request.bytes);
+      // Hash here, next to the store, so the key always matches the bytes.
+      const sha256 = await sha256Hex(bytes);
+      // Bytes first: metadata never points at a file that isn't there.
+      await blobs.write(sha256, bytes);
+      const { attachment } = store.putAttachment({
+        id: request.attachmentId,
+        spaceId: request.spaceId,
+        sha256,
+        byteSize: bytes.byteLength,
+        mimeType: request.mimeType,
+        name: request.name,
+        textStatus: request.textStatus,
+        text: request.text,
+      });
+      return { result: attachment };
+    }
+    case "readFile": {
+      const attachment = store.getAttachment(request.spaceId, request.attachmentId);
+      if (!attachment) {
+        throw new Error("This file isn't stored in this Space.");
+      }
+      const bytes = await blobs.read(attachment.sha256);
+      if (!bytes) {
+        throw new Error("This file's contents are missing on this device.");
+      }
+      const buffer = bytes.buffer as ArrayBuffer;
+      return { result: { attachment, bytes: buffer }, transfer: [buffer] };
+    }
+  }
+}
+
+scope.onmessage = async (event: MessageEvent<StorageRequest>) => {
+  const request = event.data;
+  let response: StorageResponse;
+  let transfer: Transferable[] = [];
+  try {
+    opening ??= openStore();
+    const handled = await handle(request, await opening);
+    transfer = handled.transfer ?? [];
+    response =
+      handled.result === undefined
+        ? { id: request.id, ok: true }
+        : { id: request.id, ok: true, result: handled.result };
   } catch (error) {
     response = {
       id: request.id,
@@ -98,5 +171,5 @@ scope.onmessage = async (event: MessageEvent<StorageRequest>) => {
       error: error instanceof Error ? error.message : String(error),
     };
   }
-  scope.postMessage(response);
+  scope.postMessage(response, transfer);
 };
