@@ -1,22 +1,22 @@
 import type { SearchResult, TagCount } from "@outliner/search";
 import type {
+  AttachmentInfo,
   OpenedStorage,
   StorageAdapter,
   StorageOp,
 } from "@outliner/storage";
-import type { StorageRequest, StorageResponse } from "./protocol.js";
+import type {
+  PutFileRequest,
+  RequestBody,
+  StorageRequest,
+  StorageResponse,
+  StoredFile,
+} from "./protocol.js";
 
 type Pending = {
   resolve: (response: StorageResponse & { ok: true }) => void;
   reject: (error: Error) => void;
 };
-
-type RequestBody =
-  | { readonly type: "open" }
-  | { readonly type: "apply"; readonly ops: readonly StorageOp[] }
-  | { readonly type: "search"; readonly spaceId: string; readonly query: string }
-  | { readonly type: "listTags"; readonly spaceId: string }
-  | { readonly type: "rebuildSearch" };
 
 /** Search and tag queries answered by the same worker that stores data. */
 export interface SearchAdapter {
@@ -24,8 +24,19 @@ export interface SearchAdapter {
   listTags(spaceId: string): Promise<readonly TagCount[]>;
 }
 
+/** Saves and reads file bytes next to the outline (specs/005). */
+export interface FileAdapter {
+  /** The Space's file with these bytes, if it has one stored. */
+  findFile(spaceId: string, sha256: string): Promise<AttachmentInfo | null>;
+  /** Stores bytes and metadata; returns the existing record for duplicates. */
+  putFile(file: PutFileRequest): Promise<AttachmentInfo>;
+  readFile(spaceId: string, attachmentId: string): Promise<StoredFile>;
+}
+
 /** Talks to the SQLite worker; requests are answered in order. */
-export class WorkerStorageAdapter implements StorageAdapter, SearchAdapter {
+export class WorkerStorageAdapter
+  implements StorageAdapter, SearchAdapter, FileAdapter
+{
   private nextId = 1;
   private readonly pending = new Map<number, Pending>();
 
@@ -76,12 +87,28 @@ export class WorkerStorageAdapter implements StorageAdapter, SearchAdapter {
     await this.send({ type: "apply", ops });
   }
 
-  private send(body: RequestBody) {
+  async findFile(spaceId: string, sha256: string): Promise<AttachmentInfo | null> {
+    const response = await this.send({ type: "findFile", spaceId, sha256 });
+    return (response.result as AttachmentInfo | null | undefined) ?? null;
+  }
+
+  async putFile(file: PutFileRequest): Promise<AttachmentInfo> {
+    // Transfer the bytes rather than copying them.
+    const response = await this.send({ type: "putFile", ...file }, [file.bytes]);
+    return response.result as AttachmentInfo;
+  }
+
+  async readFile(spaceId: string, attachmentId: string): Promise<StoredFile> {
+    const response = await this.send({ type: "readFile", spaceId, attachmentId });
+    return response.result as StoredFile;
+  }
+
+  private send(body: RequestBody, transfer: Transferable[] = []) {
     const id = this.nextId++;
     const request = { id, ...body } as StorageRequest;
     return new Promise<StorageResponse & { ok: true }>((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
-      this.worker.postMessage(request);
+      this.worker.postMessage(request, transfer);
     });
   }
 }

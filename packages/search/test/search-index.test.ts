@@ -162,4 +162,59 @@ describe("SearchIndex", () => {
     expect(index.search("s1", "  -- ").nodeIds).toEqual([]);
     expect(index.search("s1", '"OR NEAR(').nodeIds).toEqual([]);
   });
+
+  describe("file text (FILE-005-04)", () => {
+    function attach(id: string, spaceId: string, text: string | null, sha: string) {
+      store.putAttachment({
+        id,
+        spaceId,
+        sha256: sha.repeat(64),
+        byteSize: 10,
+        mimeType: "application/pdf",
+        name: `${id}.pdf`,
+        textStatus: text === null ? "unsupported" : "indexed",
+        text,
+      });
+    }
+
+    beforeEach(() => {
+      seed();
+      attach("f-budget", "s1", "Forecast for the fiscal year 2027: héllo", "a");
+      attach("f-other", "s2", "Forecast in another space", "b");
+      attach("f-image", "s1", null, "c");
+      store.apply(
+        put(
+          node("budget", "budget.pdf", { attachmentId: "f-budget", order: "b0" }),
+          node("image", "photo.png", { attachmentId: "f-image", order: "b1" }),
+          node("x", "Forecast elsewhere", { spaceId: "s2", attachmentId: "f-other" }),
+        ),
+      );
+    });
+
+    it("finds a row by a phrase inside its file, in its own Space only", () => {
+      expect(ids("s1", "fiscal")).toEqual(["budget"]);
+      expect(ids("s1", "hello")).toEqual(["budget"]);
+      expect(ids("s2", "fiscal")).toEqual([]);
+      expect(ids("s1", "forecast")).toEqual(["budget"]);
+    });
+
+    it("lets words match across the row's name and its file's text", () => {
+      expect(ids("s1", "budget 2027")).toEqual(["budget"]);
+      expect(ids("s1", "budget groceries")).toEqual([]);
+    });
+
+    it("stops matching once the row is deleted or its file detached", () => {
+      store.apply([{ type: "deleteNode", spaceId: "s1", nodeId: "budget" }]);
+      expect(ids("s1", "fiscal")).toEqual([]);
+      store.apply(put(node("budget", "budget.pdf", { order: "b0" })));
+      expect(ids("s1", "fiscal")).toEqual([]);
+    });
+
+    it("rebuilds the file text index from stored text", () => {
+      db.exec("INSERT INTO attachment_search (attachment_search) VALUES ('delete-all')");
+      expect(ids("s1", "fiscal")).toEqual([]);
+      index.rebuild();
+      expect(ids("s1", "fiscal")).toEqual(["budget"]);
+    });
+  });
 });

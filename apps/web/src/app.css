@@ -605,6 +605,264 @@ aside form button:disabled,
   color: #b3541e;
 }
 
+/* ---- Files and folders (specs/005-files-and-folders.md) ---------------- */
+
+.outline-page {
+  position: relative;
+}
+
+.outline-page[data-file-drop="true"] {
+  outline: 2px dashed #8fb0e0;
+  outline-offset: -6px;
+  border-radius: 10px;
+  background: #f7faff;
+}
+
+.file-drop-hint {
+  position: sticky;
+  top: 8px;
+  z-index: 3;
+  width: fit-content;
+  margin: 0 auto 10px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  color: #fff;
+  background: #4a74b8;
+  font-size: 0.85rem;
+  pointer-events: none;
+}
+
+.file-chip {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid #e1e5ea;
+  border-radius: 999px;
+  color: #59626c;
+  background: #f7f8fa;
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+button.file-chip:hover,
+button.file-chip:focus-visible {
+  border-color: #b9cbe6;
+  color: #2f5b9e;
+  background: #eef3fb;
+}
+
+.file-chip[data-text-status="failed"] {
+  border-style: dashed;
+}
+
+.file-chip[data-missing="true"] {
+  color: #b3541e;
+  background: #fff5ef;
+}
+
+.file-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 0 39px;
+}
+
+.file-actions button {
+  padding: 4px 10px;
+  border: 1px solid #e1e5ea;
+  border-radius: 6px;
+  color: #4b545e;
+  background: #fff;
+  font-size: 0.8rem;
+}
+
+.file-actions button:hover:not(:disabled) {
+  background: #f4f6f8;
+}
+
+.file-actions button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.file-actions-hint {
+  color: #a3aab1;
+  font-size: 0.75rem;
+}
+
+.import-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 10px 0 0 39px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  color: #3f4a55;
+  background: #f2f6fb;
+  font-size: 0.82rem;
+}
+
+.import-status progress {
+  width: 160px;
+}
+
+.import-status ul {
+  flex-basis: 100%;
+  margin: 0;
+  padding-left: 18px;
+  color: #b3541e;
+}
+
+.import-status button {
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 5px;
+  color: #4a74b8;
+  background: #e3ecf8;
+  font-size: 0.78rem;
+}
+
+.file-preview {
+  width: min(960px, calc(100vw - 32px));
+  max-width: none;
+  height: min(88vh, 1100px);
+  max-height: none;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  box-shadow: 0 20px 60px rgb(15 23 42 / 28%);
+}
+
+.file-preview::backdrop {
+  background: rgb(15 23 42 / 45%);
+}
+
+.file-preview-panel {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+}
+
+.file-preview-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid #eceef1;
+}
+
+.file-preview-icon {
+  font-size: 1.5rem;
+}
+
+.file-preview-heading {
+  min-width: 0;
+  flex: 1;
+}
+
+.file-preview-heading h2 {
+  overflow: hidden;
+  margin: 0;
+  color: #2f363d;
+  font-size: 1.05rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-preview-heading p {
+  margin: 2px 0 0;
+  color: #7a838d;
+  font-size: 0.8rem;
+}
+
+.file-preview-action {
+  padding: 6px 12px;
+  border: 1px solid #dfe3e8;
+  border-radius: 7px;
+  color: #3d4650;
+  background: #fff;
+  font-size: 0.85rem;
+  text-decoration: none;
+}
+
+.file-preview-action:hover {
+  background: #f4f6f8;
+}
+
+.file-preview-body {
+  overflow: auto;
+  flex: 1;
+  padding: 20px 24px;
+  background: #fafbfc;
+}
+
+.file-preview-note {
+  color: #68717b;
+  font-size: 0.9rem;
+}
+
+.file-preview-pages {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+
+.pdf-page {
+  max-width: 100%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 14%);
+}
+
+.file-preview-document {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 32px 40px;
+  background: #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 10%);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.file-preview-document img {
+  max-width: 100%;
+}
+
+.file-preview-document table {
+  border-collapse: collapse;
+}
+
+.file-preview-document td,
+.file-preview-document th {
+  padding: 4px 8px;
+  border: 1px solid #dfe3e8;
+}
+
+.file-preview-document pre {
+  overflow: auto;
+  padding: 10px;
+  background: #f4f6f8;
+}
+
+.file-preview-text {
+  margin: 0;
+  font: 0.85rem/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.file-preview-image {
+  display: block;
+  max-width: 100%;
+  margin: 0 auto;
+}
+
 .app-status {
   margin: 20vh auto 0;
   color: #818a94;

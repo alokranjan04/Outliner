@@ -51,6 +51,8 @@ Decisions and Given/When/Then criteria: [specs/004-search-and-tags.md](./specs/0
 
 ### 005 — Files and folders (US-13 to US-16; FR-2)
 
+Decisions and detailed criteria: [specs/005-files-and-folders.md](./specs/005-files-and-folders.md). Automated in [`e2e/files.spec.ts`](./e2e/files.spec.ts).
+
 | ID | Case | Setup and action | Expected result | Level |
 |---|---|---|---|---|
 | FILE-005-01 | Import nested folder structure | Import a folder containing subfolders and files. | Each folder is represented by a node and each file by an attachment; hierarchy and names are preserved. | Playwright + file adapter |

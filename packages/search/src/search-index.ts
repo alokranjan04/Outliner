@@ -6,7 +6,10 @@ import { extractTags, tagId } from "./tags.js";
 export const DEFAULT_RESULT_LIMIT = 10_000;
 
 export interface SearchResult {
-  /** Ids of matching live nodes in the Space, at most `limit`. */
+  /**
+   * Ids of matching live nodes in the Space, at most `limit`. A row matches
+   * when every word is in its text or its attached file's text.
+   */
   readonly nodeIds: readonly string[];
   /** True when more nodes matched than were returned. */
   readonly truncated: boolean;
@@ -53,11 +56,21 @@ export class SearchIndex {
     }
     const clauses = ["n.space_id = ?", "n.deleted_at IS NULL"];
     const params: Array<string | number> = [spaceId];
-    if (query.terms.length > 0) {
+    // Each word must appear in the row's text or in its file's text
+    // (specs/005-files-and-folders.md), so "budget 2027" finds a row named
+    // "budget.pdf" whose file mentions 2027.
+    for (const term of query.terms) {
+      const match = toFtsMatch([term]);
       clauses.push(
-        "n.rowid IN (SELECT rowid FROM node_search WHERE node_search MATCH ?)",
+        `(n.rowid IN (SELECT rowid FROM node_search WHERE node_search MATCH ?)
+          OR EXISTS (
+            SELECT 1 FROM node_attachments na
+            JOIN attachments a ON a.space_id = na.space_id AND a.id = na.attachment_id
+            WHERE na.space_id = n.space_id AND na.node_id = n.id
+              AND a.rowid IN (
+                SELECT rowid FROM attachment_search WHERE attachment_search MATCH ?)))`,
       );
-      params.push(toFtsMatch(query.terms));
+      params.push(match, match);
     }
     for (const tag of query.tags) {
       clauses.push(
@@ -100,6 +113,10 @@ export class SearchIndex {
          SELECT rowid, content FROM nodes WHERE deleted_at IS NULL`,
       );
       this.rebuildTags();
+      // File text is kept in `attachments`; re-derive its index from there.
+      this.db.exec(
+        "INSERT INTO attachment_search (attachment_search) VALUES ('rebuild')",
+      );
     });
   }
 

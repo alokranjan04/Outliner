@@ -9,7 +9,7 @@ export async function openApp(page: Page, path = "/"): Promise<void> {
 }
 
 export async function expectSaved(page: Page, timeout = 15_000): Promise<void> {
-  await expect(page.getByRole("status")).toHaveText("Saved on this device", {
+  await expect(page.locator(".storage-note")).toHaveText("Saved on this device", {
     timeout,
   });
 }

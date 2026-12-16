@@ -7,6 +7,14 @@ import {
   type FormEvent,
 } from "react";
 import type { OutlineDocument, OutlineNode } from "@outliner/core";
+import {
+  MAX_FILE_BYTES,
+  countFiles,
+  formatBytes,
+  planImport,
+  type ImportEntry,
+  type ImportItem,
+} from "@outliner/files";
 import type { TagCount } from "@outliner/search";
 import {
   OutlineView,
@@ -14,7 +22,18 @@ import {
   type OutlineFocusRequest,
 } from "@outliner/ui/outline";
 import { Sidebar } from "@outliner/ui/sidebar";
-import type { SaveState, Workspace } from "./workspace.js";
+import { FileChip } from "./files/file-chip.js";
+import { FilePreview } from "./files/file-preview.js";
+import {
+  entriesFromDrop,
+  entriesFromInput,
+  isFileDrag,
+} from "./files/pick-files.js";
+import {
+  FileTooLargeError,
+  type SaveState,
+  type Workspace,
+} from "./workspace.js";
 import "./app.css";
 
 const MOD_KEY =
@@ -30,6 +49,15 @@ interface SearchState {
   readonly query: string;
   readonly matchIds: ReadonlySet<string>;
   readonly truncated: boolean;
+}
+
+type ImportStatus =
+  | { readonly phase: "working"; readonly done: number; readonly total: number }
+  | { readonly phase: "done"; readonly message: string; readonly problems: readonly string[] };
+
+interface PreviewTarget {
+  readonly nodeId: string;
+  readonly attachmentId: string;
 }
 
 export interface AppProps {
@@ -52,6 +80,11 @@ export function App({ workspace }: AppProps) {
   const [keptIds, setKeptIds] = useState<ReadonlySet<string>>(new Set());
   const [tags, setTags] = useState<readonly TagCount[]>([]);
   const searchRequest = useRef(0);
+  const [preview, setPreview] = useState<PreviewTarget | null>(null);
+  const [importStatus, setImportStatus] = useState<ImportStatus | null>(null);
+  const [dropActive, setDropActive] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const folderInputRef = useRef<HTMLInputElement>(null);
   const [focusRequest, setFocusRequest] = useState<OutlineFocusRequest | null>(
     null,
   );
@@ -73,6 +106,14 @@ export function App({ workspace }: AppProps) {
   useEffect(() => {
     workspace.rememberLocation();
   }, [workspace, revision]);
+
+  // React has no prop for choosing folders; set it on the element.
+  useEffect(() => {
+    const input = folderInputRef.current;
+    if (input) {
+      input.webkitdirectory = true;
+    }
+  }, []);
 
   // ---- Search (specs/004-search-and-tags.md) -------------------------------
   const activeSpaceId = activeSpace?.id ?? null;
@@ -203,6 +244,18 @@ export function App({ workspace }: AppProps) {
         searchRef.current?.select();
         return;
       }
+      if (key === "o" && !event.shiftKey) {
+        // Open the file of the row being edited.
+        const target = event.target;
+        const nodeId =
+          target instanceof HTMLInputElement ? target.dataset.nodeId : undefined;
+        const node = nodeId === undefined ? undefined : outline?.getNode(nodeId);
+        if (node?.attachmentId) {
+          event.preventDefault();
+          openPreview(node.id, node.attachmentId);
+        }
+        return;
+      }
       const wantsUndo = key === "z" && !event.shiftKey;
       const wantsRedo = (key === "z" && event.shiftKey) || key === "y";
       if (!wantsUndo && !wantsRedo) {
@@ -253,6 +306,116 @@ export function App({ workspace }: AppProps) {
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
   });
+
+  function openPreview(nodeId: string, attachmentId: string) {
+    setPreview({ nodeId, attachmentId });
+  }
+
+  function closePreview() {
+    const nodeId = preview?.nodeId;
+    setPreview(null);
+    const node = nodeId === undefined ? undefined : outline?.getNode(nodeId);
+    if (node) {
+      setFocusRequest({ nodeId: node.id, caret: node.content.length });
+    }
+  }
+
+  // ---- Files and folders (specs/005-files-and-folders.md) ------------------
+  async function importEntries(entries: readonly ImportEntry<File>[]) {
+    const space = activeSpace;
+    const target = outline;
+    if (!space || !target || entries.length === 0 || importStatus?.phase === "working") {
+      return;
+    }
+    const parentId = currentNodeId;
+    const plan = planImport(entries);
+    const total = countFiles(plan);
+    if (total === 0) {
+      return;
+    }
+    setImportStatus({ phase: "working", done: 0, total });
+
+    // Store every file first, so rows never point at missing files.
+    const stored = new Map<File, string>();
+    const problems: string[] = [];
+    let done = 0;
+    const storeAll = async (items: readonly ImportItem<File>[]) => {
+      for (const item of items) {
+        if (item.kind === "folder") {
+          await storeAll(item.children);
+          continue;
+        }
+        try {
+          const attachment = await workspace.addFile(space.id, item.file);
+          stored.set(item.file, attachment.id);
+        } catch (error) {
+          problems.push(
+            error instanceof FileTooLargeError
+              ? `${item.name} was skipped: it's over ${formatBytes(MAX_FILE_BYTES)}.`
+              : `${item.name} couldn't be added: ${
+                  error instanceof Error ? error.message : String(error)
+                }`,
+          );
+        }
+        setImportStatus({ phase: "working", done: ++done, total });
+      }
+    };
+    await storeAll(plan);
+
+    // Then add the rows as one undoable step, at the end of the current view.
+    const created: string[] = [];
+    let folders = 0;
+    const addRows = (items: readonly ImportItem<File>[], parent: string | null) => {
+      for (const item of items) {
+        const id = crypto.randomUUID();
+        if (item.kind === "folder") {
+          target.createNode(id, item.name, parent);
+          created.push(id);
+          folders++;
+          addRows(item.children, id);
+        } else {
+          const attachmentId = stored.get(item.file);
+          if (attachmentId !== undefined) {
+            target.createNode(id, item.name, parent, undefined, attachmentId);
+            created.push(id);
+          }
+        }
+      }
+    };
+    const stillThere = parentId === null || target.getNode(parentId) !== undefined;
+    target.transaction(() => addRows(plan, stillThere ? parentId : null));
+    const added = stored.size;
+    setImportStatus({
+      phase: "done",
+      message:
+        `Added ${added} ${added === 1 ? "file" : "files"}` +
+        (folders > 0 ? ` in ${folders} ${folders === 1 ? "folder" : "folders"}` : "") +
+        (problems.length > 0 ? ` · ${problems.length} not added` : ""),
+      problems,
+    });
+    if (search) {
+      setKeptIds((current) => new Set([...current, ...created]));
+    }
+    refresh();
+    const first = created[0] === undefined ? undefined : target.getNode(created[0]);
+    if (first && catalog.getActiveOutline() === target) {
+      setFocusRequest({ nodeId: first.id, caret: first.content.length });
+    }
+  }
+
+  function renderRowAccessory(node: { readonly id: string; readonly content: string; readonly attachmentId?: string }) {
+    const attachmentId = node.attachmentId;
+    if (attachmentId === undefined) {
+      return null;
+    }
+    return (
+      <FileChip
+        label={node.content}
+        attachment={workspace.getAttachment(attachmentId)}
+        onOpen={() => openPreview(node.id, attachmentId)}
+      />
+    );
+  }
 
   function undo() {
     replayHistory(() => outline?.undo() ?? false);
@@ -524,7 +687,46 @@ export function App({ workspace }: AppProps) {
           </nav>
         </header>
 
-        <section className="outline-page" aria-labelledby="space-heading">
+        <section
+          className="outline-page"
+          aria-labelledby="space-heading"
+          data-file-drop={dropActive ? "true" : undefined}
+          onDragEnter={(event) => {
+            if (isFileDrag(event.dataTransfer)) {
+              event.preventDefault();
+              setDropActive(true);
+            }
+          }}
+          onDragOver={(event) => {
+            if (isFileDrag(event.dataTransfer)) {
+              event.preventDefault();
+              event.dataTransfer.dropEffect = "copy";
+              setDropActive(true);
+            }
+          }}
+          onDragLeave={(event) => {
+            const next = event.relatedTarget;
+            if (!(next instanceof Node) || !event.currentTarget.contains(next)) {
+              setDropActive(false);
+            }
+          }}
+          onDrop={(event) => {
+            if (!isFileDrag(event.dataTransfer)) {
+              return;
+            }
+            event.preventDefault();
+            setDropActive(false);
+            void entriesFromDrop(event.dataTransfer).then(importEntries, (error: unknown) =>
+              console.error("Reading dropped files failed:", error),
+            );
+          }}
+        >
+          {dropActive && (
+            <div className="file-drop-hint" aria-hidden="true">
+              Drop files or folders to add them to{" "}
+              {currentNode ? `“${currentNode.content || "Untitled"}”` : "this page"}
+            </div>
+          )}
           <h1 id="space-heading">
             <input
               key={`${currentNodeId ?? "root"}:${title}`}
@@ -584,6 +786,7 @@ export function App({ workspace }: AppProps) {
             onMoveNode={moveNode}
             runAsOneStep={runAsOneStep}
             focusRequest={focusRequest}
+            renderRowAccessory={renderRowAccessory}
           />
           <form className="new-item-form" onSubmit={addOutlineItem}>
             <input
@@ -601,6 +804,75 @@ export function App({ workspace }: AppProps) {
               +
             </button>
           </form>
+          <div className="file-actions">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={importStatus?.phase === "working"}
+            >
+              📎 Add files
+            </button>
+            <button
+              type="button"
+              onClick={() => folderInputRef.current?.click()}
+              disabled={importStatus?.phase === "working"}
+            >
+              🗂 Import folder
+            </button>
+            <span className="file-actions-hint">or drop files and folders here</span>
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              hidden
+              aria-label="Choose files to add"
+              onChange={(event) => {
+                const entries = entriesFromInput(event.currentTarget.files);
+                event.currentTarget.value = "";
+                void importEntries(entries);
+              }}
+            />
+            <input
+              ref={folderInputRef}
+              type="file"
+              hidden
+              aria-label="Choose a folder to import"
+              onChange={(event) => {
+                const entries = entriesFromInput(event.currentTarget.files);
+                event.currentTarget.value = "";
+                void importEntries(entries);
+              }}
+            />
+          </div>
+          {importStatus && (
+            <div
+              className="import-status"
+              role="status"
+              aria-live="polite"
+              data-phase={importStatus.phase}
+            >
+              {importStatus.phase === "working" ? (
+                <>
+                  Adding files… {importStatus.done} of {importStatus.total}
+                  <progress value={importStatus.done} max={importStatus.total} />
+                </>
+              ) : (
+                <>
+                  <span>{importStatus.message}</span>
+                  {importStatus.problems.length > 0 && (
+                    <ul>
+                      {importStatus.problems.map((problem) => (
+                        <li key={problem}>{problem}</li>
+                      ))}
+                    </ul>
+                  )}
+                  <button type="button" onClick={() => setImportStatus(null)}>
+                    Dismiss
+                  </button>
+                </>
+              )}
+            </div>
+          )}
           <p className="keyboard-hint">
             <kbd>{MOD_KEY}</kbd>+<kbd>K</kbd> search (type <kbd>#tag</kbd> to
             filter by tag) · <kbd>{MOD_KEY}</kbd>+<kbd>Z</kbd> undo ·{" "}
@@ -609,11 +881,20 @@ export function App({ workspace }: AppProps) {
             <kbd>Shift</kbd>+<kbd>Tab</kbd> move out · <kbd>{MOD_KEY}</kbd>+
             <kbd>↑</kbd>/<kbd>↓</kbd> collapse/expand · <kbd>Backspace</kbd> at the
             start of a row deletes or merges it into the row above · drag a{" "}
-            <kbd>•</kbd> to move a row (drop on a row's middle to nest inside it)
+            <kbd>•</kbd> to move a row (drop on a row's middle to nest inside it) ·{" "}
+            <kbd>{MOD_KEY}</kbd>+<kbd>O</kbd> preview a file row
           </p>
           <SaveIndicator state={saveState} />
         </section>
       </main>
+      {preview && (
+        <FilePreview
+          workspace={workspace}
+          attachmentId={preview.attachmentId}
+          label={outline?.getNode(preview.nodeId)?.content ?? ""}
+          onClose={closePreview}
+        />
+      )}
     </div>
   );
 }

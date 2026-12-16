@@ -4,8 +4,18 @@ import {
   type OutlineNode,
 } from "@outliner/core";
 import {
+  MAX_FILE_BYTES,
+  fileKind,
+  formatBytes,
+  isSearchable,
+  mimeTypeFor,
+  sha256Hex,
+} from "@outliner/files";
+import {
   PersistenceQueue,
   toStorageOp,
+  type AttachmentInfo,
+  type AttachmentTextStatus,
   type SaveStatus,
   type StorageAdapter,
   type StorageMode,
@@ -13,8 +23,22 @@ import {
 import type { SearchResult, TagCount } from "@outliner/search";
 import {
   WorkerStorageAdapter,
+  type FileAdapter,
   type SearchAdapter,
 } from "./storage/worker-storage.js";
+
+/** Thrown by `addFile` for files over the size limit. */
+export class FileTooLargeError extends Error {
+  override readonly name = "FileTooLargeError";
+  constructor(fileName: string) {
+    super(`${fileName} is larger than ${formatBytes(MAX_FILE_BYTES)}.`);
+  }
+}
+
+export interface OpenedFile {
+  readonly attachment: AttachmentInfo;
+  readonly bytes: Uint8Array;
+}
 
 const UI_STATE_KEY = "outliner:ui-state";
 
@@ -40,11 +64,20 @@ export interface Workspace {
   search(query: string): Promise<SearchResult>;
   /** Tags used in the active Space, after saving pending edits. */
   listTags(): Promise<readonly TagCount[]>;
+  /** Metadata of a stored file, by attachment id. */
+  getAttachment(attachmentId: string): AttachmentInfo | undefined;
+  /**
+   * Stores a file in a Space and indexes its text, before any row points at
+   * it. Identical bytes already in the Space are reused, not stored again.
+   */
+  addFile(spaceId: string, file: File): Promise<AttachmentInfo>;
+  /** A stored file's bytes, for preview and download. */
+  readFile(attachmentId: string): Promise<OpenedFile>;
 }
 
 /** Loads saved Spaces and starts saving every change to them. */
 export async function openWorkspace(
-  adapter: StorageAdapter & SearchAdapter = new WorkerStorageAdapter(
+  adapter: StorageAdapter & SearchAdapter & FileAdapter = new WorkerStorageAdapter(
     new Worker(new URL("./storage/sqlite.worker.ts", import.meta.url), {
       type: "module",
     }),
@@ -72,6 +105,11 @@ export async function openWorkspace(
       setStatus(status);
     },
   });
+
+  const attachments = new Map<string, AttachmentInfo>();
+  for (const { attachments: stored } of opened.spaces) {
+    stored.forEach((attachment) => attachments.set(attachment.id, attachment));
+  }
 
   const catalog = new SpaceCatalog();
   // Subscribe before loading so repairs made during load are saved too.
@@ -119,6 +157,52 @@ export async function openWorkspace(
       }
       await queue.flush().catch(() => undefined);
       return adapter.listTags(spaceId);
+    },
+    getAttachment: (attachmentId) => attachments.get(attachmentId),
+    async addFile(spaceId, file) {
+      if (file.size > MAX_FILE_BYTES) {
+        throw new FileTooLargeError(file.name);
+      }
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const existing = await adapter.findFile(spaceId, await sha256Hex(bytes));
+      if (existing) {
+        attachments.set(existing.id, existing);
+        return existing;
+      }
+      const mimeType = mimeTypeFor(file.name, file.type);
+      const kind = fileKind(file.name, mimeType);
+      let text: string | null = null;
+      let textStatus: AttachmentTextStatus = "unsupported";
+      if (isSearchable(kind)) {
+        try {
+          const { extractText } = await import("./files/document-libs.js");
+          text = await extractText(kind, bytes);
+          textStatus = "indexed";
+        } catch (error) {
+          // The file is still stored and can be opened; it just isn't searchable.
+          console.warn(`Couldn't read the text of ${file.name}:`, error);
+          textStatus = "failed";
+        }
+      }
+      const attachment = await adapter.putFile({
+        attachmentId: crypto.randomUUID(),
+        spaceId,
+        name: file.name,
+        mimeType,
+        bytes: bytes.buffer as ArrayBuffer,
+        text,
+        textStatus,
+      });
+      attachments.set(attachment.id, attachment);
+      return attachment;
+    },
+    async readFile(attachmentId) {
+      const known = attachments.get(attachmentId);
+      if (!known) {
+        throw new Error("This file isn't stored on this device.");
+      }
+      const stored = await adapter.readFile(known.spaceId, attachmentId);
+      return { attachment: stored.attachment, bytes: new Uint8Array(stored.bytes) };
     },
     rememberLocation() {
       const state: UiState = {

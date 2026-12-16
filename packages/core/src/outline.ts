@@ -7,6 +7,11 @@ export interface OutlineNode {
   readonly content: string;
   readonly order: string;
   readonly isComplete: boolean;
+  /**
+   * The file this row stands for, if any (specs/005-files-and-folders.md).
+   * The row's text is its label; the bytes live in the attachment store.
+   */
+  readonly attachmentId?: string;
 }
 
 interface HistoryEntry {
@@ -153,6 +158,7 @@ export class OutlineDocument {
     content: string,
     parentId: string | null = null,
     index?: number,
+    attachmentId?: string,
   ): OutlineNode {
     if (id.trim() === "") {
       throw new OutlineOperationError("Node ID must not be empty.");
@@ -172,6 +178,7 @@ export class OutlineDocument {
       content,
       order: this.keyAt(siblings, insertionIndex),
       isComplete: false,
+      ...(attachmentId === undefined ? {} : { attachmentId }),
     };
 
     this.put(node);

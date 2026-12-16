@@ -378,4 +378,48 @@ describe("OutlineView", () => {
     expect(row("Website").getAttribute("data-context")).toBe("true");
     expect(screen.queryByRole("button", { name: /Collapse/ })).toBeNull();
   });
+
+  it("shows a file row's accessory and never merges file rows", async () => {
+    const user = userEvent.setup();
+    const onDelete = vi.fn();
+    const onEditContent = vi.fn();
+    render(
+      <OutlineView
+        parentId={null}
+        nodes={[
+          { id: "note", parentId: null, content: "Note", order: "a0", isComplete: false },
+          {
+            id: "file",
+            parentId: null,
+            content: "report.pdf",
+            order: "a1",
+            isComplete: false,
+            attachmentId: "att",
+          },
+          { id: "after", parentId: null, content: "After", order: "a2", isComplete: false },
+        ]}
+        renderRowAccessory={(node) =>
+          node.attachmentId ? <button type="button">Preview {node.content}</button> : null
+        }
+        onDrillDown={vi.fn()}
+        onEditContent={onEditContent}
+        onToggleComplete={vi.fn()}
+        onDelete={onDelete}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Preview report.pdf" })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /^Preview/ })).toHaveLength(1);
+
+    // Backspace at the start of the file row, and of the row below it.
+    for (const name of ["report.pdf", "After"]) {
+      const input = screen.getByRole("textbox", { name: `Edit note ${name}` });
+      await user.click(input);
+      (input as HTMLInputElement).setSelectionRange(0, 0);
+      await user.keyboard("{Backspace}");
+    }
+    expect(onDelete).not.toHaveBeenCalled();
+    expect(onEditContent).not.toHaveBeenCalledWith("note", expect.anything());
+    expect(onEditContent).not.toHaveBeenCalledWith("file", "report.pdfAfter");
+  });
 });

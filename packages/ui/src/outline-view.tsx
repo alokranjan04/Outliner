@@ -11,6 +11,7 @@ import {
   useState,
   type KeyboardEvent,
   type PointerEvent,
+  type ReactNode,
 } from "react";
 
 export interface OutlineViewNode {
@@ -19,6 +20,8 @@ export interface OutlineViewNode {
   readonly content: string;
   readonly order: string;
   readonly isComplete: boolean;
+  /** Set on rows that stand for a file. */
+  readonly attachmentId?: string;
 }
 
 /**
@@ -106,6 +109,8 @@ export interface OutlineViewProps {
   readonly focusRequest?: OutlineFocusRequest | null;
   /** When set, show only these rows and their ancestors. */
   readonly filter?: OutlineFilter | null;
+  /** Extra controls after a row's text, e.g. an attached file's chip. */
+  readonly renderRowAccessory?: (node: OutlineViewNode) => ReactNode;
 }
 
 export function OutlineView({
@@ -123,6 +128,7 @@ export function OutlineView({
   runAsOneStep,
   focusRequest,
   filter = null,
+  renderRowAccessory,
 }: OutlineViewProps) {
   const [collapsedNodeIds, setCollapsedNodeIds] = useState<ReadonlySet<string>>(
     new Set(),
@@ -422,7 +428,12 @@ export function OutlineView({
             "");
       if (value !== "") {
         // Cursor at the start of a row with text: merge it into the row above.
-        if (previousId === undefined) {
+        // A file row's text is the file's label, so it never merges.
+        if (
+          previousId === undefined ||
+          node.attachmentId !== undefined ||
+          index.byId.get(previousId)?.attachmentId !== undefined
+        ) {
           return;
         }
         event.preventDefault();
@@ -685,6 +696,7 @@ export function OutlineView({
           }}
           onKeyDown={(event) => handleKeyDown(event, node)}
         />
+        {renderRowAccessory?.(node)}
         <button
           type="button"
           className="outline-drill"

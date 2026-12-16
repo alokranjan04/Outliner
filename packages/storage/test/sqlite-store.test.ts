@@ -2,6 +2,9 @@ import sqlite3InitModule from "@sqlite.org/sqlite-wasm";
 import { OutlineDocument, type OutlineNode } from "@outliner/core";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
+  MAX_ATTACHMENT_TEXT,
+  MIGRATIONS,
+  MemoryBlobStore,
   SCHEMA_VERSION,
   SqliteStore,
   StorageError,
@@ -138,5 +141,106 @@ describe("SqliteStore", () => {
     expect(shape(restored, null)).toEqual([
       ["A", false, [["C", true, []], ["B", false, []]]],
     ]);
+  });
+
+  describe("attachments (FILE-005-02)", () => {
+    const hash = (char: string) => char.repeat(64);
+    const file = (overrides: Partial<Parameters<SqliteStore["putAttachment"]>[0]> = {}) => ({
+      id: "f1",
+      spaceId: "s1",
+      sha256: hash("a"),
+      byteSize: 3,
+      mimeType: "text/plain",
+      name: "notes.txt",
+      textStatus: "indexed" as const,
+      text: "hello world",
+      ...overrides,
+    });
+
+    beforeEach(() => {
+      store.apply([
+        { type: "putSpace", space: { id: "s1", name: "Work" } },
+        { type: "putSpace", space: { id: "s2", name: "Home" } },
+      ]);
+    });
+
+    it("stores identical bytes once per Space and keeps every reference", () => {
+      const first = store.putAttachment(file());
+      const again = store.putAttachment(file({ id: "f2", name: "copy.txt" }));
+      expect(first.created).toBe(true);
+      expect(again).toEqual({ attachment: first.attachment, created: false });
+
+      // Another Space gets its own record for the same bytes.
+      const other = store.putAttachment(file({ id: "f3", spaceId: "s2" }));
+      expect(other.created).toBe(true);
+
+      store.apply([
+        { type: "putNode", node: node({ id: "a", attachmentId: "f1", order: "a0" }) },
+        { type: "putNode", node: node({ id: "b", attachmentId: "f1", order: "a1" }) },
+      ]);
+      const [work] = store.load();
+      expect(work!.attachments.map((a) => a.id)).toEqual(["f1"]);
+      expect(work!.nodes.map((n) => [n.id, n.attachmentId])).toEqual([
+        ["a", "f1"],
+        ["b", "f1"],
+      ]);
+    });
+
+    it("links and unlinks a row's file as the row changes", () => {
+      store.putAttachment(file());
+      store.apply([{ type: "putNode", node: node({ id: "a", attachmentId: "f1" }) }]);
+      store.apply([{ type: "putNode", node: node({ id: "a" }) }]);
+      expect(store.load()[0]!.nodes[0]!.attachmentId).toBeUndefined();
+      expect(store.load()[0]!.attachments).toHaveLength(1);
+    });
+
+    it("rejects a link to a file that was never stored", () => {
+      expect(() =>
+        store.apply([{ type: "putNode", node: node({ id: "a", attachmentId: "nope" }) }]),
+      ).toThrow();
+      expect(store.load()[0]!.nodes).toEqual([]);
+    });
+
+    it("caps the text kept for search", () => {
+      const { attachment } = store.putAttachment(
+        file({ text: "x".repeat(MAX_ATTACHMENT_TEXT + 10) }),
+      );
+      expect(attachment.textStatus).toBe("truncated");
+      const row = driver.selectObjects(
+        "SELECT length(extracted_text) AS n FROM attachments",
+      )[0];
+      expect(Number(row?.["n"])).toBe(MAX_ATTACHMENT_TEXT);
+    });
+
+    it("upgrades a v2 database without losing its outline", () => {
+      const old = createSqliteWasmDriver(new sqlite3.oo1.DB(":memory:"));
+      old.exec("PRAGMA foreign_keys = ON");
+      for (const [version, sql] of MIGRATIONS.slice(0, 2).entries()) {
+        old.exec(sql);
+        old.exec(`PRAGMA user_version = ${version + 1}`);
+      }
+      old.exec(
+        `INSERT INTO spaces VALUES ('s1', 'Work', 1, 1, NULL);
+         INSERT INTO nodes VALUES ('a', 's1', NULL, 'Kept', 'a0', 0, 1, 1, NULL);`,
+      );
+      const upgraded = new SqliteStore(old);
+      expect(upgraded.migrate()).toBe(SCHEMA_VERSION);
+      expect(upgraded.load()[0]).toMatchObject({
+        nodes: [{ id: "a", content: "Kept" }],
+        attachments: [],
+      });
+    });
+  });
+});
+
+describe("MemoryBlobStore", () => {
+  it("returns copies of what was written", async () => {
+    const blobs = new MemoryBlobStore();
+    const bytes = new Uint8Array([1, 2, 3]);
+    await blobs.write("k", bytes);
+    bytes[0] = 9;
+    expect(await blobs.has("k")).toBe(true);
+    expect(Array.from((await blobs.read("k"))!)).toEqual([1, 2, 3]);
+    expect(await blobs.read("missing")).toBeUndefined();
   });
 });

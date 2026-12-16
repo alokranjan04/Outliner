@@ -268,4 +268,24 @@ describe("OutlineDocument", () => {
     expect(undone).toBe(10);
     expect(small.getNode("n")?.content).toBe("v5");
   });
+
+  it("keeps a row's attachment through edits, removal and undo", () => {
+    const doc = new OutlineDocument("space");
+    doc.createNode("folder", "Reports");
+    const file = doc.createNode("file", "q3.pdf", "folder", 0, "att-1");
+    expect(file.attachmentId).toBe("att-1");
+    expect(doc.createNode("plain", "Note").attachmentId).toBeUndefined();
+
+    doc.editContent("file", "Q3 report");
+    expect(doc.getNode("file")?.attachmentId).toBe("att-1");
+
+    doc.removeNode("file");
+    expect(doc.getNode("file")).toBeUndefined();
+    doc.undo();
+    expect(doc.getNode("file")).toMatchObject({
+      content: "Q3 report",
+      attachmentId: "att-1",
+      parentId: "folder",
+    });
+  });
 });
