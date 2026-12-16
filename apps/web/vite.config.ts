@@ -32,6 +32,17 @@ export default defineConfig(({ isPreview }) => ({
   build: {
     // The lazy document-preview chunk (pdf.js, mammoth) is large by nature.
     chunkSizeWarningLimit: 1000,
+    rolldownOptions: {
+      output: {
+        // pdf.js ships its worker as .mjs, which many servers (including our
+        // nginx) send as application/octet-stream; with nosniff the browser
+        // then refuses to run it. A .js name gets a JavaScript type anywhere.
+        assetFileNames: (asset) =>
+          asset.names.some((name) => name.endsWith(".mjs"))
+            ? "assets/[name]-[hash].js"
+            : "assets/[name]-[hash][extname]",
+      },
+    },
   },
   worker: {
     format: "es",
