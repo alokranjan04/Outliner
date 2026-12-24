@@ -13,28 +13,25 @@
 | Desktop app | Tauri 2 wrapping the web build | Small installers for Windows, macOS, Linux |
 | Mobile app | Capacitor wrapping the web build | Mature iOS/Android shell, camera for QR scanning |
 | Local database | SQLite: sqlite-wasm on OPFS in the browser, native SQLite in Tauri and Capacitor | Same schema and queries on every platform; FTS5 for search |
-| Local files | OPFS in the browser, app data folder on desktop and mobile | Web app stores files too (decision 1) |
 | Sync model | Yjs CRDT, one Yjs document per Space | Conflict-free offline merges (FR-5) |
 | Encryption | libsodium: XChaCha20-Poly1305, keys in OS keychain where available | End-to-end encryption (FR-7) |
-| Sync server | Small Node.js WebSocket relay + blob store (disk or S3-compatible), shipped as a Docker image | Self-hostable, sees only ciphertext (FR-7, US-21) |
-| File previews and search | pdf.js (PDF), mammoth (Word), marked (Markdown) | Inline previews and content search (US-15, US-16) |
+| Sync server | Small Node.js WebSocket relay (memory or disk storage), shipped as a Docker image | Self-hostable, sees only ciphertext (FR-7, US-21) |
 | Tests | Vitest (unit), Playwright (end to end, web + two-device sync) | Acceptance criteria as tests (Constitution V) |
 
 ## 2. Architecture
 ```
 apps/
   web/        React UI + PWA (the real app)
-  desktop/    Tauri shell: native SQLite + file system adapters
-  mobile/     Capacitor shell: native SQLite, files, QR camera
+  desktop/    Tauri shell: native SQLite adapter
+  mobile/     Capacitor shell: native SQLite, QR camera
 packages/
   core/       data model, commands (indent, move, complete), undo/redo
   storage/    StorageAdapter interface + web / tauri / capacitor adapters
   sync/       Yjs docs, encryption, pairing, relay client
-  files/      attachment store, hashing, text extraction, previews
   search/     FTS5 indexing and queries
   ui/         shared React components (outline, breadcrumbs, sidebar)
 server/
-  relay/      WebSocket relay + blob store, Dockerfile
+  relay/      WebSocket relay, Dockerfile
 specs/        Spec Kit specs, plans and task lists
 ```
 The UI only talks to `core`. `core` writes to SQLite through a `StorageAdapter`, and every change is also applied to the Space's Yjs document, which `sync` encrypts and sends to the relay.
@@ -42,7 +39,7 @@ The UI only talks to `core`. `core` writes to SQLite through a `StorageAdapter`,
 ## 3. Key design decisions
 - **Tree in a CRDT:** each Node is an entry in a Yjs map with `parentId` and a fractional-index `order` string. Moves change only those two fields. If concurrent moves ever create a cycle, the reader breaks it deterministically (the node with the lowest id is re-attached to its last known valid parent), so nothing is lost (FR-5).
 - **Spaces:** each Space is its own Yjs document and SQLite partition, so a big Space never slows a small one and Spaces can later be shared on their own.
-- **Attachments:** files are stored by SHA-256 hash (deduplicated, FR-2), encrypted in chunks, and synced after outline text (FR-8). Folders become a Node per folder and an attachment per file (US-14).
+- **Text only:** a Node holds text. Files and folders (US-13 to US-16, FR-2) were built in 005 and then removed; the outline doesn't store attachments.
 - **Pairing (QR):** device A creates a one-time pairing token on the relay and shows a QR code with `relay URL + sync-group id + token + ephemeral public key`. Device B scans it, both run a key exchange (X25519) through the relay, and A sends the sync-group key to B encrypted. Token expires in 5 minutes (FR-6). Desktop without a camera types a short code instead.
 - **Device removal:** removing a device rotates the sync-group key and re-encrypts new updates, so the removed device can't read anything new (US-20).
 
@@ -52,7 +49,7 @@ The UI only talks to `core`. `core` writes to SQLite through a `StorageAdapter`,
 | 002 | Outline editor core | US-1 to US-6, FR-1, FR-3, FR-4 | Step 3 |
 | 003 | Navigation, spaces and sidebar | US-7 to US-10, FR-10 | Step 3 |
 | 004 | Search and tags | US-11, US-12 | Step 3 |
-| 005 | Files and folders | US-13 to US-16, FR-2 | Step 3 |
+| 005 | ~~Files and folders~~ (removed: outlines are text only) | ~~US-13 to US-16, FR-2~~ | — |
 | 006 | QR pairing and sync + relay server | US-17 to US-21, FR-5 to FR-9 | Step 4 |
 | 007 | Desktop and mobile apps | platform shells, QR camera, keychain | Step 4 |
 | 008 | Export, import and backup | US-22 to US-24 | Step 4 |

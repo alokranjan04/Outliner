@@ -19,7 +19,7 @@ This spec settles the open decisions that [database-design.md](../database-desig
 | Ordering / ranking | Outline order. | Results are shown inside the outline, so relevance ranking would not be visible. |
 | Large result sets | First 10,000 matches are shown, with a "showing first 10,000" note. | Keeps very common words responsive on 100k-node outlines. |
 | Rows changed while filtering | Rows you create or edit while a search is active stay visible until the search changes, even if they no longer match. | Rows never vanish under the cursor. |
-| Where search runs | SQLite FTS5 in the storage worker, kept in sync by triggers in the same transaction as each node write. Pending edits are saved before each search. | Plan §1; one index for outline text now and attachment text in feature 005. |
+| Where search runs | SQLite FTS5 in the storage worker, kept in sync by triggers in the same transaction as each node write. Pending edits are saved before each search. | Plan §1; one index for outline text. |
 | Index recovery | The FTS index and tag tables are rebuildable from `nodes` and are rebuilt automatically when the schema is upgraded. | database-design.md: FTS5 is not authoritative data. |
 
 ## Acceptance criteria

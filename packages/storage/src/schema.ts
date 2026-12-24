@@ -89,7 +89,7 @@ export const MIGRATIONS: readonly string[] = [
 
   CREATE INDEX node_tags_by_tag ON node_tags (space_id, tag_id);
   `,
-  // v3 — files and folders (specs/005-files-and-folders.md). File bytes live
+  // v3 — files and folders (removed again in v4). File bytes lived
   // in a content-addressed blob store outside SQLite; this is their metadata.
   // One row per distinct file per Space (deduplicated by SHA-256). Text
   // extracted from the file is kept here so its FTS index can be rebuilt.
@@ -153,6 +153,16 @@ export const MIGRATIONS: readonly string[] = [
     INSERT INTO attachment_search (attachment_search, rowid, extracted_text)
       VALUES ('delete', old.rowid, old.extracted_text);
   END;
+  `,
+  // v4 — files and folders removed; the outline is text only. Drops the v3
+  // attachment tables. Rows that had a file keep their text (the file name).
+  `
+  DROP TRIGGER IF EXISTS attachments_search_insert;
+  DROP TRIGGER IF EXISTS attachments_search_update;
+  DROP TRIGGER IF EXISTS attachments_search_delete;
+  DROP TABLE IF EXISTS attachment_search;
+  DROP TABLE IF EXISTS node_attachments;
+  DROP TABLE IF EXISTS attachments;
   `,
 ];
 

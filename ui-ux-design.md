@@ -28,7 +28,7 @@ Application
     └── Import, export, backup
 ```
 
-The plan explicitly names a shared outline, breadcrumbs, and sidebar UI, and features for Spaces, search/tags, files, sync/pairing, and import/export/backup. Exact screen names and hierarchy remain open.
+The plan explicitly names a shared outline, breadcrumbs, and sidebar UI, and features for Spaces, search/tags, sync/pairing, and import/export/backup. Rows are text only: files and folders (feature 005) were removed. Exact screen names and hierarchy remain open.
 
 ## Main outline screen
 
@@ -66,18 +66,15 @@ The plan explicitly names a shared outline, breadcrumbs, and sidebar UI, and fea
 | Platform | UX adaptation |
 |---|---|
 | Web/PWA | Installable experience; explain offline availability and browser storage permission/quota. Request persistent storage where supported and show usage/warnings. |
-| Desktop/Tauri | Reuse the web UI, with native file access and keychain integration where available. Pair by QR when possible, with the planned short-code fallback when no camera exists. |
+| Desktop/Tauri | Reuse the web UI, with keychain integration where available. Pair by QR when possible, with the planned short-code fallback when no camera exists. |
 | Mobile/Capacitor | Reuse core interactions with touch-sized controls and responsive navigation. Use camera for QR pairing when permission is granted; keep a manual recovery path for denied/unavailable camera access. Sync on app open and on change; do not promise iOS background sync. |
 
-Platform shells should not change the meaning of core commands. Native dialogs and permissions should be introduced only for platform capabilities such as file selection, camera, or keychain.
+Platform shells should not change the meaning of core commands. Native dialogs and permissions should be introduced only for platform capabilities such as camera or keychain.
 
-## Search, tags, and attachments
+## Search and tags
 
 - Search must be scoped to the current Space or clearly communicate when searching across Spaces; this scope is not specified by the plan and must be decided in feature 004.
 - Tag filters should be inspectable and removable without losing the current outline location.
-- Folder import should represent each folder as a node and each file as an attachment, as stated in the plan.
-- File rows/attachments should expose filename, preview availability, and processing/sync status. PDF, Word, and Markdown previews use the planned libraries.
-- When an attachment is indexing, unavailable, or too large for preview, show a recoverable status and preserve access to the original file.
 
 ## Sync, pairing, and privacy feedback
 
@@ -95,14 +92,13 @@ Platform shells should not change the meaning of core commands. Native dialogs a
 - **Offline:** Keep local editing available and show queued sync status.
 - **Storage pressure:** Show current browser quota usage and a warning before the configured threshold; offer cleanup/export actions only if safe and specified.
 - **Sync conflict or repair:** Preserve all nodes, explain what changed, and provide navigation to the affected location.
-- **File processing failure:** Keep the attachment accessible and provide a clear unsupported/failed preview message.
 
 ## UX acceptance checks for feature specs
 
 - Structural commands are discoverable and usable without a mouse.
 - Sidebar, breadcrumbs, Space selection, and outline selection stay coherent after navigation and sync.
 - Offline changes remain visible and are not represented as fully synced.
-- Pairing expiry, camera denial, relay disconnection, quota pressure, and attachment-preview failure have explicit recoverable states.
+- Pairing expiry, camera denial, relay disconnection, and quota pressure have explicit recoverable states.
 - Core editing remains usable with a large virtualized outline; quantitative performance thresholds are set before acceptance tests are approved.
 - Keyboard focus, labels, contrast, and screen-reader announcements are validated against the project's accessibility target, which remains to be selected.
 

@@ -21,22 +21,18 @@ export default defineConfig(({ isPreview }) => ({
   // sqlite-wasm loads its .wasm file relative to itself; pre-bundling breaks that.
   optimizeDeps: {
     exclude: ["@sqlite.org/sqlite-wasm"],
-    // Loaded lazily when a file is added or opened. Listing them here stops
-    // the dev server from reloading the page when it first sees them.
-    include: ["pdfjs-dist", "mammoth/mammoth.browser.js", "marked", "dompurify"],
   },
   // Read only for `vite preview`: the Docker build has no deploy/ folder.
   ...(isPreview
     ? { preview: { headers: { "Content-Security-Policy": productionCsp() } } }
     : {}),
   build: {
-    // The lazy document-preview chunk (pdf.js, mammoth) is large by nature.
-    chunkSizeWarningLimit: 1000,
     rolldownOptions: {
       output: {
-        // pdf.js ships its worker as .mjs, which many servers (including our
-        // nginx) send as application/octet-stream; with nosniff the browser
-        // then refuses to run it. A .js name gets a JavaScript type anywhere.
+        // Some dependencies ship worker files as .mjs, which many servers
+        // (including our nginx) send as application/octet-stream; with nosniff
+        // the browser then refuses to run them. A .js name gets a JavaScript
+        // type anywhere.
         assetFileNames: (asset) =>
           asset.names.some((name) => name.endsWith(".mjs"))
             ? "assets/[name]-[hash].js"

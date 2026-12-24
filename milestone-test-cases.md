@@ -15,10 +15,10 @@ For each numbered feature in plan §4, follow the plan's sequence:
 
 ### Test levels
 
-- **Unit/property:** core commands, ordering, cycle detection/repair, hashing, encryption wrappers, search normalization.
-- **Adapter integration:** migrations, constraints, FTS5, file adapters, and schema parity on sqlite-wasm/native SQLite.
+- **Unit/property:** core commands, ordering, cycle detection/repair, encryption wrappers, search normalization.
+- **Adapter integration:** migrations, constraints, FTS5, and schema parity on sqlite-wasm/native SQLite.
 - **Playwright acceptance:** user-visible workflows, offline states, responsive/platform behavior, and import/export.
-- **Two-device E2E:** pairing, encrypted sync, offline merge, device removal, and attachment ordering.
+- **Two-device E2E:** pairing, encrypted sync, offline merge, and device removal.
 
 ## Cases by feature milestone
 
@@ -49,16 +49,9 @@ Decisions and Given/When/Then criteria: [specs/004-search-and-tags.md](./specs/0
 | SRCH-004-02 | Filter by tag | Apply one or more tags to nodes and filter by a tag. | Matching nodes are shown according to the agreed filter semantics; other Spaces are not leaked. | Unit + Playwright |
 | SRCH-004-03 | Rebuild search index | Rebuild FTS5 from authoritative node data, then search. | Results match the pre-rebuild state; index contents are recoverable rather than treated as primary data. | Adapter integration |
 
-### 005 — Files and folders (US-13 to US-16; FR-2)
+### 005 — Files and folders (removed)
 
-Decisions and detailed criteria: [specs/005-files-and-folders.md](./specs/005-files-and-folders.md). Automated in [`e2e/files.spec.ts`](./e2e/files.spec.ts).
-
-| ID | Case | Setup and action | Expected result | Level |
-|---|---|---|---|---|
-| FILE-005-01 | Import nested folder structure | Import a folder containing subfolders and files. | Each folder is represented by a node and each file by an attachment; hierarchy and names are preserved. | Playwright + file adapter |
-| FILE-005-02 | Deduplicate identical content | Add identical file bytes more than once in the same deduplication scope. | One content-addressed payload is stored and references remain correct; deduplication scope is finalized in the spec. | Unit + file integration |
-| FILE-005-03 | Preview supported formats | Open PDF, Word, and Markdown attachments. | The planned preview path is used for supported content; original attachment remains accessible if preview fails. | Playwright |
-| FILE-005-04 | Search attachment text | Index supported attachment text and query a unique phrase. | Results point to the owning Space/node/attachment; behavior follows the privacy and indexing policy chosen in the spec. | Integration + Playwright |
+Files and folders were built and then removed: outlines are text only. FILE-005-01 to FILE-005-04 no longer apply. See [specs/005-files-and-folders.md](./specs/005-files-and-folders.md).
 
 ### 006 — QR pairing, sync, and relay (US-17 to US-21; FR-5 to FR-9)
 
@@ -69,7 +62,7 @@ Decisions and detailed criteria: [specs/005-files-and-folders.md](./specs/005-fi
 | SYNC-006-03 | Offline concurrent edits | Disconnect two paired devices, edit the same Space on both, reconnect and sync. | Yjs merges updates without losing independent changes; the result is deterministic across both clients. | Property-based + two-device E2E |
 | SYNC-006-04 | Concurrent move cycle repair | Generate concurrent moves that would form a parent cycle. | The cycle is resolved by the plan's deterministic lowest-ID rule; every node remains reachable or recoverable and repair is observable. | Property-based |
 | SYNC-006-05 | Ciphertext-only relay inspection | Sync a recognizable plaintext marker through the relay and inspect relay-visible payloads/storage. | Relay does not expose the marker as plaintext. Do not log keys or decrypted content. | Security-focused integration |
-| SYNC-006-06 | Attachment ordering | Sync an outline node with an attachment while observing receiver state. | Outline metadata arrives before encrypted attachment chunks; the receiver can show pending attachment state without losing the node. | Two-device E2E |
+| ~~SYNC-006-06~~ | ~~Attachment ordering~~ | Dropped: outlines are text only. | — | — |
 | SYNC-006-07 | Remove paired device | Remove a device, then attempt to read new updates using its former key. | Sync-group key rotation prevents the removed device from reading new updates; historical data handling follows the approved spec. | Two-device E2E |
 
 ### 007 — Desktop and mobile apps
@@ -77,7 +70,7 @@ Decisions and detailed criteria: [specs/005-files-and-folders.md](./specs/005-fi
 | ID | Case | Setup and action | Expected result | Level |
 |---|---|---|---|---|
 | APP-007-01 | Shared core behavior | Execute representative create/move/complete flows on web, desktop, and mobile. | Commands have the same domain result and persisted schema semantics on all platforms. | Cross-platform integration |
-| APP-007-02 | Platform storage adapters | Create and reopen a Space using each platform's SQLite/file adapter. | Data survives restart and migrations/query behavior match the common adapter contract. | Platform integration |
+| APP-007-02 | Platform storage adapters | Create and reopen a Space using each platform's SQLite adapter. | Data survives restart and migrations/query behavior match the common adapter contract. | Platform integration |
 | APP-007-03 | Mobile QR camera permission | Deny camera permission during pairing, then retry with permission or an available fallback. | Permission denial is explained; the app remains usable and offers a supported retry/manual path. | Mobile Playwright/device |
 | APP-007-04 | iOS foreground sync | Make a local edit, background/close and reopen the app. | Sync resumes on app open; UI does not promise iOS background synchronization. | Mobile E2E |
 
@@ -85,7 +78,7 @@ Decisions and detailed criteria: [specs/005-files-and-folders.md](./specs/005-fi
 
 | ID | Case | Setup and action | Expected result | Level |
 |---|---|---|---|---|
-| DATA-008-01 | Export and re-import a Space | Export a Space containing nested nodes, completion state, tags, and attachments; import into a clean profile. | Supported structure and content round-trip without cross-Space references or missing attachments. | Playwright + integration |
+| DATA-008-01 | Export and re-import a Space | Export a Space containing nested nodes, completion state, and tags; import into a clean profile. | Supported structure and content round-trip without cross-Space references. | Playwright + integration |
 | DATA-008-02 | Restore from backup | Create a backup, modify/delete test data, then restore. | Restored data matches the backup's documented scope and version; conflicts/overwrite behavior is explicit. | Integration + Playwright |
 | DATA-008-03 | Invalid or incomplete import | Import malformed or incomplete input and interrupt an import. | Validation errors are surfaced; no partially imported Space is reported as successful. | Unit + Playwright |
 
@@ -100,7 +93,7 @@ Decisions and detailed criteria: [specs/005-files-and-folders.md](./specs/005-fi
 ## Acceptance gaps to close in feature specs
 
 - `plan.md` links to `spec.md` and a constitution, but neither is present in this workspace. The US/FR IDs referenced by the plan have no detailed acceptance text here.
-- Define exact keyboard semantics, search scope/ranking, tag normalization, file limits, and import/export format.
+- Define exact keyboard semantics, search scope/ranking, tag normalization, and import/export format.
 - Define performance budgets for the 100,000-node target and storage warning thresholds.
 - Define local-at-rest encryption, relay-visible metadata, deletion/retention, and Yjs/SQLite crash recovery.
 - Replace every “agreed in the feature spec” behavior above with explicit Given/When/Then criteria before implementation begins.
