@@ -669,6 +669,19 @@ export function OutlineView({
         input.blur();
         return;
       }
+      if (
+        value === "" &&
+        onOutdent &&
+        node.parentId !== parentId &&
+        siblingIndex === siblings.length - 1 &&
+        !hasChildren(node.id)
+      ) {
+        // Enter on an empty last child (e.g. Enter twice): leave the parent
+        // and carry on at its level.
+        onOutdent(node.id);
+        focusRow(node.id, 0);
+        return;
+      }
       // Undo history: the typing is one step, the new row another.
       commit(node, value);
       if (caret === 0 && value !== "") {
@@ -801,6 +814,23 @@ export function OutlineView({
         event.preventDefault();
         focusRow(nextId, caret);
       }
+    } else if (
+      (event.key === "ArrowRight" || event.key === "ArrowLeft") &&
+      !event.shiftKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      input.selectionStart === input.selectionEnd
+    ) {
+      // Right at the end of a row goes to the start of the next one; Left at
+      // the start goes to the end of the one above.
+      if (event.key === "ArrowRight" && caret === value.length && nextId !== undefined) {
+        event.preventDefault();
+        focusRow(nextId, 0);
+      } else if (event.key === "ArrowLeft" && caret === 0 && previousId !== undefined) {
+        event.preventDefault();
+        focusRow(previousId, Number.MAX_SAFE_INTEGER);
+      }
     } else if (event.key === "Escape") {
       input.value = node.content;
       input.blur();
@@ -833,7 +863,7 @@ export function OutlineView({
       const rect = row.getBoundingClientRect();
       const ratio = (y - rect.top) / rect.height;
       const zone: OutlineDropZone =
-        ratio < 0.3 ? "before" : ratio > 0.7 ? "after" : "inside";
+        ratio < 0.25 ? "before" : ratio > 0.75 ? "after" : "inside";
       return { rowId, zone };
     }
     const list = listRef.current?.getBoundingClientRect();

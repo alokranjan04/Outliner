@@ -292,6 +292,25 @@ test.describe("002 — Outline editor core", () => {
     expect(await outlineShape(page)).toEqual(["First row", "  Second", ""]);
   });
 
+  test("OUT-002-07: Enter twice leaves a parent; arrows cross rows", async ({ page }) => {
+    await openApp(page);
+    await typeOutline(page, ["Install", "  wazuh"]);
+    await row(page, "wazuh").click();
+    await page.keyboard.press("End");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Next step");
+    await title(page).click();
+    expect(await outlineShape(page)).toEqual(["Install", "  wazuh", "Next step"]);
+
+    await row(page, "wazuh").click();
+    await page.keyboard.press("End");
+    await page.keyboard.press("ArrowRight");
+    await expect(row(page, "Next step")).toBeFocused();
+    await page.keyboard.press("ArrowLeft");
+    await expect(row(page, "wazuh")).toBeFocused();
+  });
+
   test("a second tab warns that it won't save", async ({ page, context }) => {
     await openApp(page);
     const second = await context.newPage();

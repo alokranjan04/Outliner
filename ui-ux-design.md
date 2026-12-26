@@ -55,6 +55,7 @@ The plan explicitly names a shared outline, breadcrumbs, and sidebar UI, and fea
 - Add notes as children of the current location. Keep the new-note entry at the end of the visible outline.
 - Select several rows by dragging across their text, Shift+clicking another row, Shift+↑/↓, or Ctrl/⌘+A twice. Selecting a row selects its children. Backspace/Delete, Tab/Shift+Tab, Ctrl/⌘+Enter (complete) and Ctrl/⌘+C/X then act on the whole block, and Escape or a plain click ends it.
 - Tab with the cursor after the last character of a row's text moves to the next row (or opens a new row after the last one). Elsewhere in a row, and in an empty row, Tab nests the row under the row above.
+- Enter on an empty row that is the last child of its parent (so Enter twice after a child) moves that row out to the parent's level. → at the end of a row's text goes to the start of the next row; ← at the start goes to the end of the previous row.
 
 ### Keyboard and assistive technology
 

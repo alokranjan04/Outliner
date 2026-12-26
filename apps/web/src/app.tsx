@@ -605,7 +605,9 @@ export function App({ workspace }: AppProps) {
             <kbd>{MOD_KEY}</kbd>+<kbd>K</kbd> search (type <kbd>#tag</kbd> to
             filter by tag) · <kbd>{MOD_KEY}</kbd>+<kbd>Z</kbd> undo ·{" "}
             <kbd>{MOD_KEY}</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> redo ·{" "}
-            <kbd>Enter</kbd> new row · <kbd>Tab</kbd> nest under row above (at
+            <kbd>Enter</kbd> new row (twice: back out to the parent's level)
+            · <kbd>←</kbd>/<kbd>→</kbd> at the edge of a row move to the next
+            or previous row · <kbd>Tab</kbd> nest under row above (at
             the end of a row's text: go to the next row) ·{" "}
             <kbd>Shift</kbd>+<kbd>Tab</kbd> move out · drag across rows,{" "}
             <kbd>Shift</kbd>+click or <kbd>Shift</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd>{" "}

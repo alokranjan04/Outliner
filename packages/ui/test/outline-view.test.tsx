@@ -550,4 +550,72 @@ describe("OutlineView", () => {
       expect(selected()).toEqual(["One", "Two", "Child", "Three", "Four"]);
     });
   });
+
+  describe("leaving rows by keyboard", () => {
+    const nodes = [
+      { id: "p", parentId: null, content: "Parent", order: "a0", isComplete: false },
+      { id: "c1", parentId: "p", content: "", order: "a0", isComplete: false },
+      { id: "c2", parentId: "p", content: "", order: "a1", isComplete: false },
+    ];
+
+    it("moves an empty last child out of its parent on Enter", async () => {
+      const user = userEvent.setup();
+      const onOutdent = vi.fn();
+      const onCreateNode = vi.fn(() => "new");
+      render(
+        <OutlineView
+          parentId={null}
+          nodes={nodes}
+          onDrillDown={vi.fn()}
+          onEditContent={vi.fn()}
+          onToggleComplete={vi.fn()}
+          onCreateNode={onCreateNode}
+          onOutdent={onOutdent}
+        />,
+      );
+      const [first, last] = screen.getAllByRole("textbox", { name: "Edit note Untitled" });
+
+      // Not the last child: Enter adds a row as usual.
+      await user.click(first!);
+      await user.keyboard("{Enter}");
+      expect(onOutdent).not.toHaveBeenCalled();
+      expect(onCreateNode).toHaveBeenCalledWith("p", 1, "");
+
+      await user.click(last!);
+      await user.keyboard("{Enter}");
+      expect(onOutdent).toHaveBeenCalledWith("c2");
+      expect(onCreateNode).toHaveBeenCalledTimes(1);
+    });
+
+    it("moves between rows with Right at the end and Left at the start", async () => {
+      const user = userEvent.setup();
+      render(
+        <OutlineView
+          parentId={null}
+          nodes={[
+            { id: "a", parentId: null, content: "Alpha", order: "a0", isComplete: false },
+            { id: "b", parentId: null, content: "Beta", order: "a1", isComplete: false },
+          ]}
+          onDrillDown={vi.fn()}
+          onEditContent={vi.fn()}
+          onToggleComplete={vi.fn()}
+        />,
+      );
+      const alpha = screen.getByRole("textbox", { name: "Edit note Alpha" }) as HTMLInputElement;
+      const beta = screen.getByRole("textbox", { name: "Edit note Beta" }) as HTMLInputElement;
+
+      await user.click(alpha);
+      await user.keyboard("{Home}{ArrowRight}");
+      expect(document.activeElement).toBe(alpha);
+      expect(alpha.selectionStart).toBe(1);
+
+      await user.keyboard("{End}{ArrowRight}");
+      expect(document.activeElement).toBe(beta);
+      expect(beta.selectionStart).toBe(0);
+
+      await user.keyboard("{ArrowLeft}");
+      expect(document.activeElement).toBe(alpha);
+      expect(alpha.selectionStart).toBe(5);
+    });
+  });
 });
