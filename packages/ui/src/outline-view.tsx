@@ -5,11 +5,13 @@ import {
 } from "@tanstack/react-virtual";
 import {
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type KeyboardEvent,
+  type MouseEvent,
   type PointerEvent,
 } from "react";
 
@@ -51,6 +53,12 @@ interface DragState {
   readonly startX: number;
   readonly startY: number;
   active: boolean;
+}
+
+/** Rows selected as a block, from the row it started at to the moving end. */
+interface RowSelection {
+  readonly anchorId: string;
+  readonly headId: string;
 }
 
 interface VisibleRow {
@@ -140,6 +148,10 @@ export function OutlineView({
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
   const [ghost, setGhost] = useState<{ x: number; y: number } | null>(null);
   const [scrollMargin, setScrollMargin] = useState(0);
+  const [selection, setSelection] = useState<RowSelection | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  // Row where a mouse press started in the text, until the button is released.
+  const dragSelectRef = useRef<string | null>(null);
 
   // ---- Tree index: built once per `nodes` array, not per lookup. ----------
   const index = useMemo(() => {
@@ -242,6 +254,63 @@ export function OutlineView({
     return map;
   }, [rows]);
 
+  // ---- Selection -----------------------------------------------------------
+  // A selected row brings its children with it, so the block grows to cover
+  // the children of its last row.
+  const selectedRange = useMemo(() => {
+    if (!selection) {
+      return null;
+    }
+    const anchor = rowIndexById.get(selection.anchorId);
+    const head = rowIndexById.get(selection.headId);
+    if (anchor === undefined || head === undefined) {
+      return null;
+    }
+    const start = Math.min(anchor, head);
+    let end = Math.max(anchor, head);
+    let minDepth = Infinity;
+    for (let i = start; i <= end; i++) {
+      minDepth = Math.min(minDepth, rows[i]!.depth);
+    }
+    while (end + 1 < rows.length && rows[end + 1]!.depth > minDepth) {
+      end += 1;
+    }
+    return { start, end, head };
+  }, [selection, rowIndexById, rows]);
+
+  const selectedIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (selectedRange) {
+      for (let i = selectedRange.start; i <= selectedRange.end; i++) {
+        ids.add(rows[i]!.node.id);
+      }
+    }
+    return ids;
+  }, [selectedRange, rows]);
+
+  useEffect(() => {
+    setSelection(null);
+  }, [parentId]);
+
+  // Any press without Shift ends a selection; releasing the button ends a
+  // drag that might become one.
+  useEffect(() => {
+    const onPointerDown = (event: globalThis.PointerEvent) => {
+      if (!event.shiftKey) {
+        setSelection((current) => (current ? null : current));
+      }
+    };
+    const onPointerUp = () => {
+      dragSelectRef.current = null;
+    };
+    window.addEventListener("pointerdown", onPointerDown, true);
+    window.addEventListener("pointerup", onPointerUp, true);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown, true);
+      window.removeEventListener("pointerup", onPointerUp, true);
+    };
+  }, []);
+
   // ---- Virtualization ------------------------------------------------------
   // Keep the focused and dragged rows mounted even when scrolled away, so the
   // caret, unsaved text and pointer capture are never lost.
@@ -321,6 +390,237 @@ export function OutlineView({
     }
   }
 
+  /** Selects rows as a block; the list then takes the keys (the edit is saved on blur). */
+  function selectRows(anchorId: string, headId: string) {
+    setSelection((current) =>
+      current?.anchorId === anchorId && current.headId === headId
+        ? current
+        : { anchorId, headId },
+    );
+    rootRef.current?.focus({ preventScroll: true });
+    window.getSelection()?.removeAllRanges();
+    const headIndex = rowIndexById.get(headId);
+    if (headIndex !== undefined) {
+      virtualizer.scrollToIndex(headIndex, { align: "auto" });
+    }
+  }
+
+  function endSelection(focusId: string | undefined, caret: number) {
+    setSelection(null);
+    focusRow(focusId, caret);
+  }
+
+  /** Selected rows whose parent isn't selected, top to bottom. */
+  function selectedTops(): VisibleRow[] {
+    if (!selectedRange) {
+      return [];
+    }
+    const tops: VisibleRow[] = [];
+    for (let i = selectedRange.start; i <= selectedRange.end; i++) {
+      const row = rows[i]!;
+      if (row.node.parentId === null || !selectedIds.has(row.node.parentId)) {
+        tops.push(row);
+      }
+    }
+    return tops;
+  }
+
+  /** A row and everything under it (hidden rows too), children first. */
+  function subtreeChildrenFirst(id: string): string[] {
+    const result: string[] = [];
+    const stack: { id: string; expanded: boolean }[] = [{ id, expanded: false }];
+    while (stack.length > 0) {
+      const item = stack.pop()!;
+      if (item.expanded) {
+        result.push(item.id);
+        continue;
+      }
+      stack.push({ id: item.id, expanded: true });
+      for (const child of childrenOf(item.id)) {
+        stack.push({ id: child.id, expanded: false });
+      }
+    }
+    return result;
+  }
+
+  function selectionText(): string {
+    const tops = selectedTops();
+    const minDepth = Math.min(...tops.map((row) => row.depth));
+    const lines: string[] = [];
+    for (const top of tops) {
+      const stack = [{ node: top.node, level: top.depth - minDepth }];
+      while (stack.length > 0) {
+        const { node, level } = stack.pop()!;
+        lines.push(`${"  ".repeat(level)}- ${node.content}`);
+        const children = childrenOf(node.id);
+        for (let i = children.length - 1; i >= 0; i--) {
+          stack.push({ node: children[i]!, level: level + 1 });
+        }
+      }
+    }
+    return lines.join("\n");
+  }
+
+  function deleteSelection() {
+    if (!onDelete || !selectedRange) {
+      return;
+    }
+    const before = rows[selectedRange.start - 1]?.node;
+    const after = rows[selectedRange.end + 1]?.node;
+    const tops = selectedTops();
+    step(() => {
+      for (const top of tops) {
+        for (const id of subtreeChildrenFirst(top.node.id)) {
+          onDelete(id);
+        }
+      }
+    });
+    if (before) {
+      endSelection(before.id, before.content.length);
+    } else if (after) {
+      endSelection(after.id, 0);
+    } else {
+      setSelection(null);
+      onExitTop?.();
+    }
+  }
+
+  function indentSelection(outdent: boolean) {
+    const tops = selectedTops();
+    step(() => {
+      if (outdent) {
+        if (!onOutdent) {
+          return;
+        }
+        // Bottom up, so the rows keep their order as each lands after its parent.
+        for (const { node } of [...tops].reverse()) {
+          if (node.parentId !== null && node.parentId !== parentId) {
+            onOutdent(node.id);
+          }
+        }
+        return;
+      }
+      if (!onIndent) {
+        return;
+      }
+      // Each row goes under the row above it; a row that moved leaves its
+      // own new parent as the next row's parent.
+      const newParent = new Map<string, string>();
+      for (const { node } of tops) {
+        const siblings = childrenOf(node.parentId);
+        const previous = siblings[siblings.findIndex((s) => s.id === node.id) - 1];
+        if (!previous) {
+          continue;
+        }
+        const target = selectedIds.has(previous.id)
+          ? newParent.get(previous.id)
+          : previous.id;
+        if (target === undefined) {
+          continue;
+        }
+        setCollapsed(target, false);
+        onIndent(node.id);
+        newParent.set(node.id, target);
+      }
+    });
+  }
+
+  function completeSelection() {
+    if (!selectedRange) {
+      return;
+    }
+    const selected = rows
+      .slice(selectedRange.start, selectedRange.end + 1)
+      .map((row) => row.node);
+    const isComplete = !selected.every((node) => node.isComplete);
+    step(() => {
+      for (const node of selected) {
+        if (node.isComplete !== isComplete) {
+          onToggleComplete(node.id, isComplete);
+        }
+      }
+    });
+  }
+
+  function handleSelectionKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.target !== event.currentTarget || !selection || !selectedRange) {
+      return;
+    }
+    const mod = event.ctrlKey || event.metaKey;
+    const { start, end, head } = selectedRange;
+    const key = event.key.toLowerCase();
+    if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+      event.preventDefault();
+      const up = event.key === "ArrowUp";
+      if (event.shiftKey) {
+        const next = rows[head + (up ? -1 : 1)];
+        if (next) {
+          selectRows(selection.anchorId, next.node.id);
+        }
+      } else {
+        const target = rows[up ? start : end]!.node;
+        endSelection(target.id, up ? 0 : target.content.length);
+      }
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      const target = rows[head]!.node;
+      endSelection(target.id, target.content.length);
+    } else if (event.key === "Backspace" || event.key === "Delete") {
+      event.preventDefault();
+      deleteSelection();
+    } else if (event.key === "Tab") {
+      event.preventDefault();
+      indentSelection(event.shiftKey);
+    } else if (mod && event.key === "Enter") {
+      event.preventDefault();
+      completeSelection();
+    } else if (mod && key === "a") {
+      event.preventDefault();
+      if (rows.length > 0) {
+        selectRows(rows[0]!.node.id, rows[rows.length - 1]!.node.id);
+      }
+    } else if (mod && (key === "c" || key === "x")) {
+      event.preventDefault();
+      void navigator.clipboard?.writeText(selectionText()).catch(() => {});
+      if (key === "x") {
+        deleteSelection();
+      }
+    }
+  }
+
+  function handleTextMouseDown(
+    event: MouseEvent<HTMLInputElement>,
+    node: OutlineViewNode,
+  ) {
+    if (event.button !== 0) {
+      return;
+    }
+    const anchorId = selection?.anchorId ?? focusedIdRef.current;
+    if (event.shiftKey && anchorId !== null && anchorId !== node.id) {
+      // Shift+click: select every row from the current one to this one.
+      event.preventDefault();
+      selectRows(anchorId, node.id);
+      return;
+    }
+    dragSelectRef.current = node.id;
+  }
+
+  function handleListPointerMove(event: PointerEvent<HTMLDivElement>) {
+    const startId = dragSelectRef.current;
+    if (startId === null || event.pointerType !== "mouse" || !(event.buttons & 1)) {
+      return;
+    }
+    const row = (event.target as Element).closest?.<HTMLElement>("[data-row-id]");
+    const rowId = row?.dataset.rowId;
+    if (rowId === undefined) {
+      return;
+    }
+    if (rowId !== startId || selection) {
+      // Dragging from one row's text into another selects rows, not text.
+      selectRows(startId, rowId);
+    }
+  }
+
   // ---- Collapse ------------------------------------------------------------
   function setCollapsed(id: string, collapsed: boolean) {
     setCollapsedNodeIds((current) => {
@@ -390,6 +690,22 @@ export function OutlineView({
           : onCreateNode(node.parentId, siblingIndex + 1, after);
       });
       focusRow(newId, 0);
+    } else if (
+      event.key === "Tab" &&
+      !event.shiftKey &&
+      value !== "" &&
+      input.selectionStart === value.length &&
+      input.selectionEnd === value.length
+    ) {
+      // Tab after the last character moves on to the next row (a new one at
+      // the bottom), instead of nesting this row.
+      event.preventDefault();
+      commit(node, value);
+      if (nextId !== undefined) {
+        focusRow(nextId, Number.MAX_SAFE_INTEGER);
+      } else if (onCreateNode) {
+        focusRow(onCreateNode(node.parentId, siblingIndex + 1, ""), 0);
+      }
     } else if (event.key === "Tab") {
       event.preventDefault();
       if (event.shiftKey) {
@@ -443,6 +759,27 @@ export function OutlineView({
       } else {
         focusRow(nextId, 0);
       }
+    } else if (
+      (event.key === "ArrowUp" || event.key === "ArrowDown") &&
+      event.shiftKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey
+    ) {
+      // Shift+Up/Down selects whole rows.
+      event.preventDefault();
+      const target = rows[visibleIndex + (event.key === "ArrowUp" ? -1 : 1)];
+      selectRows(node.id, target?.node.id ?? node.id);
+    } else if (
+      event.key.toLowerCase() === "a" &&
+      (event.ctrlKey || event.metaKey) &&
+      input.selectionStart === 0 &&
+      input.selectionEnd === value.length &&
+      rows.length > 0
+    ) {
+      // Ctrl/Cmd+A again, with the row's text already selected: all rows.
+      event.preventDefault();
+      selectRows(rows[0]!.node.id, rows[rows.length - 1]!.node.id);
     } else if (event.key === "ArrowUp" && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
       if (hasChildren(node.id)) {
@@ -613,6 +950,7 @@ export function OutlineView({
       <div
         className="outline-row"
         data-row-id={node.id}
+        data-selected={selectedIds.has(node.id) ? "true" : undefined}
         data-dragging={draggingId === node.id ? "true" : undefined}
         data-drop={dropTarget?.rowId === node.id ? dropTarget.zone : undefined}
         data-match={filter?.matchIds.has(node.id) ? "true" : undefined}
@@ -684,6 +1022,7 @@ export function OutlineView({
             commit(node, event.currentTarget.value);
           }}
           onKeyDown={(event) => handleKeyDown(event, node)}
+          onMouseDown={(event) => handleTextMouseDown(event, node)}
         />
         <button
           type="button"
@@ -703,7 +1042,15 @@ export function OutlineView({
 
   return (
     <div
+      ref={rootRef}
       className="outline-root"
+      tabIndex={-1}
+      aria-label={
+        selectedIds.size > 0 ? `${selectedIds.size} rows selected` : undefined
+      }
+      data-selecting={selectedIds.size > 0 ? "true" : undefined}
+      onKeyDown={handleSelectionKeyDown}
+      onPointerMove={handleListPointerMove}
       data-drop-end={dropTarget?.zone === "end" ? "true" : undefined}
       data-dragging={draggingId !== null ? "true" : undefined}
     >

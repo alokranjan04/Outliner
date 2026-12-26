@@ -605,8 +605,13 @@ export function App({ workspace }: AppProps) {
             <kbd>{MOD_KEY}</kbd>+<kbd>K</kbd> search (type <kbd>#tag</kbd> to
             filter by tag) · <kbd>{MOD_KEY}</kbd>+<kbd>Z</kbd> undo ·{" "}
             <kbd>{MOD_KEY}</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> redo ·{" "}
-            <kbd>Enter</kbd> new row · <kbd>Tab</kbd> nest under row above ·{" "}
-            <kbd>Shift</kbd>+<kbd>Tab</kbd> move out · <kbd>{MOD_KEY}</kbd>+
+            <kbd>Enter</kbd> new row · <kbd>Tab</kbd> nest under row above (at
+            the end of a row's text: go to the next row) ·{" "}
+            <kbd>Shift</kbd>+<kbd>Tab</kbd> move out · drag across rows,{" "}
+            <kbd>Shift</kbd>+click or <kbd>Shift</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd>{" "}
+            to select several rows, then <kbd>Backspace</kbd>, <kbd>Tab</kbd>,{" "}
+            <kbd>{MOD_KEY}</kbd>+<kbd>Enter</kbd> (complete) or{" "}
+            <kbd>{MOD_KEY}</kbd>+<kbd>C</kbd>/<kbd>X</kbd> · <kbd>{MOD_KEY}</kbd>+
             <kbd>↑</kbd>/<kbd>↓</kbd> collapse/expand · <kbd>Backspace</kbd> at the
             start of a row deletes or merges it into the row above · drag a{" "}
             <kbd>•</kbd> to move a row (drop on a row's middle to nest inside it)

@@ -30,6 +30,8 @@ For each numbered feature in plan §4, follow the plan's sequence:
 | OUT-002-02 | Indent and move a subtree | Create a parent with children; indent/move a child using supported core commands. | The intended node and descendants remain intact, have the expected parent/order, and unrelated nodes are unchanged. | Unit + Playwright |
 | OUT-002-03 | Complete and undo/redo | Toggle completion, undo, then redo. | Completion state follows each action and the node remains in the same position. | Unit + Playwright |
 | OUT-002-04 | Large outline rendering | Load a generated Space at the plan's 100,000-node target and navigate/edit visible nodes. | Virtualized UI remains correct and editable; record performance for comparison against thresholds defined in the spec. | Playwright/performance |
+| OUT-002-05 | Select several rows | Drag across rows' text, Shift+click, or Shift+↑/↓; then press Tab, Ctrl/⌘+Enter and Backspace. | The selection covers whole rows and their children; nesting, completing and deleting apply to all of them, and the delete undoes in one step. | Unit + Playwright |
+| OUT-002-06 | Tab at the end of a row | Type in a row and press Tab with the cursor after the last character; repeat on the last row; press Tab elsewhere in a row's text. | The cursor moves to the next row (a new empty row after the last one); elsewhere Tab still nests the row. | Unit + Playwright |
 
 ### 003 — Navigation, Spaces, and sidebar (US-7 to US-10; FR-10)
 

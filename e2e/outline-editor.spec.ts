@@ -213,6 +213,85 @@ test.describe("002 — Outline editor core", () => {
     );
   });
 
+  test("OUT-002-05: select several rows, then nest, complete and delete them together", async ({
+    page,
+  }) => {
+    await openApp(page);
+    await typeOutline(page, ["One", "Two", "  Child", "Three", "Four"]);
+
+    // Drag from one row's text down into another row's text.
+    const from = await row(page, "Two").boundingBox();
+    const to = await row(page, "Three").boundingBox();
+    if (!from || !to) {
+      throw new Error("Rows not found");
+    }
+    await page.mouse.move(from.x + 10, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + 10, to.y + to.height / 2, { steps: 8 });
+    await page.mouse.up();
+    const selected = page.locator("main .outline-row[data-selected='true']");
+    await expect(selected).toHaveCount(3);
+
+    await page.keyboard.press("Tab");
+    expect(await outlineShape(page)).toEqual([
+      "One",
+      "  Two",
+      "    Child",
+      "  Three",
+      "Four",
+    ]);
+    await expect(selected).toHaveCount(3);
+
+    await page.keyboard.press(`${MOD}+Enter`);
+    expect(await outlineShape(page)).toEqual([
+      "One",
+      "  Two ✓",
+      "    Child ✓",
+      "  Three ✓",
+      "Four",
+    ]);
+
+    // Shift+click extends the block; Backspace deletes it as one undo step.
+    await page.keyboard.press("Escape");
+    await row(page, "One").click();
+    await row(page, "Three").click({ modifiers: ["Shift"] });
+    await expect(selected).toHaveCount(4);
+    await page.keyboard.press("Backspace");
+    expect(await outlineShape(page)).toEqual(["Four"]);
+    await expectSaved(page);
+    await page.keyboard.press(`${MOD}+z`);
+    expect(await outlineShape(page)).toEqual([
+      "One",
+      "  Two ✓",
+      "    Child ✓",
+      "  Three ✓",
+      "Four",
+    ]);
+  });
+
+  test("OUT-002-06: Tab at the end of a row's text moves to the next row", async ({
+    page,
+  }) => {
+    await openApp(page);
+    await typeOutline(page, ["First", "Second"]);
+
+    await row(page, "First").click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" row");
+    await page.keyboard.press("Tab");
+    await expect(row(page, "Second")).toBeFocused();
+    await page.keyboard.press("Tab");
+    // The last row: a new empty row opens below it.
+    await expect(row(page, "Untitled")).toBeFocused();
+    expect(await outlineShape(page)).toEqual(["First row", "Second", ""]);
+
+    // Elsewhere in the text, Tab still nests the row.
+    await row(page, "Second").click();
+    await page.keyboard.press("Home");
+    await page.keyboard.press("Tab");
+    expect(await outlineShape(page)).toEqual(["First row", "  Second", ""]);
+  });
+
   test("a second tab warns that it won't save", async ({ page, context }) => {
     await openApp(page);
     const second = await context.newPage();

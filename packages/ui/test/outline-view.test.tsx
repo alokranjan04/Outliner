@@ -378,4 +378,176 @@ describe("OutlineView", () => {
     expect(row("Website").getAttribute("data-context")).toBe("true");
     expect(screen.queryByRole("button", { name: /Collapse/ })).toBeNull();
   });
+
+  describe("Tab at the end of a row", () => {
+    const rows = [
+      { id: "a", parentId: null, content: "Alpha", order: "a0", isComplete: false },
+      { id: "b", parentId: null, content: "Beta", order: "a1", isComplete: false },
+    ];
+
+    it("moves to the next row instead of nesting", async () => {
+      const user = userEvent.setup();
+      const onIndent = vi.fn();
+      const onEditContent = vi.fn();
+      render(
+        <OutlineView
+          parentId={null}
+          nodes={rows}
+          onDrillDown={vi.fn()}
+          onEditContent={onEditContent}
+          onToggleComplete={vi.fn()}
+          onIndent={onIndent}
+        />,
+      );
+
+      await user.click(screen.getByRole("textbox", { name: "Edit note Alpha" }));
+      await user.keyboard("{End}!{Tab}");
+      expect(onEditContent).toHaveBeenCalledWith("a", "Alpha!");
+      const next = screen.getByRole("textbox", { name: "Edit note Beta" }) as HTMLInputElement;
+      expect(document.activeElement).toBe(next);
+      expect(next.selectionStart).toBe(4);
+
+      // Not at the end: Tab still nests the row.
+      await user.keyboard("{Home}{Tab}");
+      expect(onIndent).toHaveBeenCalledWith("b");
+    });
+
+    it("adds a row after the last one", async () => {
+      const user = userEvent.setup();
+      const onCreateNode = vi.fn(() => "new-row");
+      render(
+        <OutlineView
+          parentId={null}
+          nodes={rows}
+          onDrillDown={vi.fn()}
+          onEditContent={vi.fn()}
+          onToggleComplete={vi.fn()}
+          onCreateNode={onCreateNode}
+          onIndent={vi.fn()}
+        />,
+      );
+
+      await user.click(screen.getByRole("textbox", { name: "Edit note Beta" }));
+      await user.keyboard("{End}{Tab}");
+      expect(onCreateNode).toHaveBeenCalledWith(null, 2, "");
+    });
+  });
+
+  describe("selecting several rows", () => {
+    const node = (
+      id: string,
+      parentId: string | null,
+      order: string,
+      isComplete = false,
+    ) => ({ id, parentId, content: id, order, isComplete });
+    const nodes = [
+      node("One", null, "a0"),
+      node("Two", null, "a1"),
+      node("Child", "Two", "a0"),
+      node("Three", null, "a2"),
+      node("Four", null, "a3"),
+    ];
+    const selected = () =>
+      Array.from(document.querySelectorAll<HTMLElement>("[data-selected='true']")).map(
+        (row) => row.dataset.rowId,
+      );
+    const setup = () => {
+      const handlers = {
+        onDelete: vi.fn(),
+        onIndent: vi.fn(),
+        onOutdent: vi.fn(),
+        onToggleComplete: vi.fn(),
+        runAsOneStep: vi.fn((work: () => void) => work()),
+      };
+      render(
+        <OutlineView
+          parentId={null}
+          nodes={nodes}
+          onDrillDown={vi.fn()}
+          onEditContent={vi.fn()}
+          {...handlers}
+        />,
+      );
+      return { user: userEvent.setup(), ...handlers };
+    };
+
+    it("selects rows with Shift+Down, children included, and clears on Escape", async () => {
+      const { user } = setup();
+      await user.click(screen.getByRole("textbox", { name: "Edit note One" }));
+      await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+      expect(selected()).toEqual(["One", "Two", "Child"]);
+      expect(document.activeElement?.classList.contains("outline-root")).toBe(true);
+
+      await user.keyboard("{Shift>}{ArrowDown}{ArrowDown}{/Shift}");
+      expect(selected()).toEqual(["One", "Two", "Child", "Three"]);
+      await user.keyboard("{Shift>}{ArrowUp}{/Shift}");
+      expect(selected()).toEqual(["One", "Two", "Child"]);
+
+      await user.keyboard("{Escape}");
+      expect(selected()).toEqual([]);
+      expect(document.activeElement).toBe(
+        screen.getByRole("textbox", { name: "Edit note Child" }),
+      );
+    });
+
+    it("selects a range with Shift+click", async () => {
+      const { user } = setup();
+      await user.click(screen.getByRole("textbox", { name: "Edit note Three" }));
+      await user.keyboard("{Shift>}");
+      await user.click(screen.getByRole("textbox", { name: "Edit note One" }));
+      await user.keyboard("{/Shift}");
+      expect(selected()).toEqual(["One", "Two", "Child", "Three"]);
+
+      // A plain click ends the selection.
+      await user.click(screen.getByRole("textbox", { name: "Edit note Four" }));
+      expect(selected()).toEqual([]);
+    });
+
+    it("deletes the selected rows and their children as one step", async () => {
+      const { user, onDelete, runAsOneStep } = setup();
+      await user.click(screen.getByRole("textbox", { name: "Edit note Two" }));
+      await user.keyboard("{Shift>}{ArrowDown}{ArrowDown}{/Shift}{Backspace}");
+      expect(onDelete.mock.calls.map(([id]) => id)).toEqual(["Child", "Two", "Three"]);
+      expect(runAsOneStep).toHaveBeenCalledTimes(1);
+      expect(document.activeElement).toBe(
+        screen.getByRole("textbox", { name: "Edit note One" }),
+      );
+    });
+
+    it("nests and un-nests the selected rows together", async () => {
+      const { user, onIndent, onOutdent } = setup();
+      await user.click(screen.getByRole("textbox", { name: "Edit note Three" }));
+      await user.keyboard("{Shift>}{ArrowDown}{/Shift}{Tab}");
+      expect(onIndent.mock.calls.map(([id]) => id)).toEqual(["Three", "Four"]);
+      await user.keyboard("{Shift>}{Tab}{/Shift}");
+      // Top-level rows can't move further out.
+      expect(onOutdent).not.toHaveBeenCalled();
+    });
+
+    it("does not nest a block whose first row has nothing above it", async () => {
+      const { user, onIndent } = setup();
+      await user.click(screen.getByRole("textbox", { name: "Edit note One" }));
+      await user.keyboard("{Shift>}{ArrowDown}{/Shift}{Tab}");
+      expect(onIndent).not.toHaveBeenCalled();
+    });
+
+    it("completes all selected rows with Ctrl+Enter", async () => {
+      const { user, onToggleComplete } = setup();
+      await user.click(screen.getByRole("textbox", { name: "Edit note Three" }));
+      await user.keyboard("{Shift>}{ArrowDown}{/Shift}{Control>}{Enter}{/Control}");
+      expect(onToggleComplete.mock.calls).toEqual([
+        ["Three", true],
+        ["Four", true],
+      ]);
+    });
+
+    it("selects every row with Ctrl+A twice", async () => {
+      const { user } = setup();
+      await user.click(screen.getByRole("textbox", { name: "Edit note Two" }));
+      await user.keyboard("{Control>}a{/Control}");
+      expect(selected()).toEqual([]);
+      await user.keyboard("{Control>}a{/Control}");
+      expect(selected()).toEqual(["One", "Two", "Child", "Three", "Four"]);
+    });
+  });
 });

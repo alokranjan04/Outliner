@@ -468,6 +468,22 @@ aside form button:disabled,
   opacity: 0.35;
 }
 
+.outline-root:focus {
+  outline: none;
+}
+
+.outline-root[data-selecting="true"] {
+  user-select: none;
+}
+
+.outline-row[data-selected="true"] {
+  background: #dce8fb;
+}
+
+.outline-root:focus .outline-row[data-selected="true"] {
+  background: #c9dcf8;
+}
+
 .outline-row[data-drop="before"]::before,
 .outline-row[data-drop="after"]::after {
   position: absolute;

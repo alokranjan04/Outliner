@@ -36,10 +36,14 @@ test.describe("Undo history", () => {
     await step(() => addRow(page, "Five"));
     await step(async () => {
       await row(page, "Two").click();
+      // Tab at the end of a row's text moves on, so nest from the start.
+      await page.keyboard.press("Home");
       await page.keyboard.press("Tab");
     });
     await step(async () => {
       await row(page, "Four").click();
+      // Tab at the end of a row's text moves on, so nest from the start.
+      await page.keyboard.press("Home");
       await page.keyboard.press("Tab");
     });
     await step(() => row(page, "One").fill("One edited"));
